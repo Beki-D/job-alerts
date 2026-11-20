@@ -71,6 +71,12 @@ describe('extractByPattern', () => {
     expect(r).toMatchObject({ kind: 'needs_ai', reason: 'amharic' });
   });
 
+  it('reads an Ethiopian-calendar deadline without AI', () => {
+    const r = extractByPattern('freelance_ethio', post('Job Title: Cashier\nCompany: Sample Shop\nDeadline: ህዳር 26 2019 ዓ.ም\nDescription:\nCash.'));
+    if (r.kind !== 'jobs') throw new Error(r.kind);
+    expect(iso(r.jobs[0]!.deadline)).toBe('2026-12-05');
+  });
+
   it('sends an ambiguous deadline to AI', () => {
     const r = extractByPattern('Maroset', post('Job Title: Designer\nCompany: Sample Studio\nSalary: Negotiable\nDeadline: 08-05-2026\nDescription:\nDesign things.'));
     expect(r).toMatchObject({ kind: 'needs_ai', reason: 'deadline' });

@@ -72,7 +72,7 @@ export function extractByPattern(handle: string, post: PreviewPost): PatternResu
 
   const deadlineRaw = labelValue(text, 'deadline');
   const deadline = deadlineRaw ? parseDeadline(deadlineRaw, post.postedAt) : null;
-  if (deadline && (deadline.ambiguous || deadline.calendar === 'ethiopian')) return { kind: 'needs_ai', reason: 'deadline' };
+  if (deadline && (deadline.ambiguous || (deadline.calendar === 'ethiopian' && !deadline.date))) return { kind: 'needs_ai', reason: 'deadline' };
 
   const head = firstLine(text);
   const vacancyHeader = head.match(/^(.+?)\s+(?:new\s+)?(?:job\s+)?vacanc/i);
