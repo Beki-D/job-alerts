@@ -7,3 +7,172 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  timezone  String   @default("Africa/Addis_Ababa")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  criteria     Criteria[]
+  matches      Match[]
+  telegramLink TelegramLink?
+
+  @@map("users")
+}
+
+/// A place jobs come from. v1 has one type: a public Telegram channel read through t.me/s/.
+model Source {
+  id            String    @id @default(uuid()) @db.Uuid
+  type          String    @default("telegram_channel")
+  handle        String    @unique
+  label         String
+  enabled       Boolean   @default(true)
+  lastPostId    Int?      @map("last_post_id")
+  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz
+  lastError     String?   @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  posts RawPost[]
+
+  @@map("sources")
+}
+
+/// A post exactly as collected. extractState: NEW | EXTRACTED | PENDING_AI | UNPARSED | NOT_A_JOB
+model RawPost {
+  id           String    @id @default(uuid()) @db.Uuid
+  sourceId     String    @map("source_id") @db.Uuid
+  postId       Int       @map("post_id")
+  postedAt     DateTime  @map("posted_at") @db.Timestamptz
+  editedAt     DateTime? @map("edited_at") @db.Timestamptz
+  text         String
+  links        String[]  @default([])
+  html         String    @default("")
+  contentHash  String    @map("content_hash")
+  extractState String    @default("NEW") @map("extract_state")
+  extractNote  String?   @map("extract_note")
+  collectedAt  DateTime  @default(now()) @map("collected_at") @db.Timestamptz
+
+  source    Source        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  sightings JobSighting[]
+
+  @@unique([sourceId, postId])
+  @@index([extractState])
+  @@map("raw_posts")
+}
+
+/// One job, possibly seen in several posts. status: OPEN | CLOSED
+model Job {
+  id              String    @id @default(uuid()) @db.Uuid
+  title           String
+  company         String?
+  location        String?
+  employmentType  String?   @map("employment_type")
+  workArrangement String?   @map("work_arrangement")
+  salaryAmount    Decimal?  @map("salary_amount") @db.Decimal(14, 2)
+  salaryCurrency  String?   @map("salary_currency")
+  salaryPeriod    String?   @map("salary_period")
+  salaryText      String?   @map("salary_text")
+  deadline        DateTime? @db.Date
+  deadlineText    String?   @map("deadline_text")
+  applyUrl        String?   @map("apply_url")
+  description     String
+  language        String
+  mergeKey        String    @map("merge_key")
+  status          String    @default("OPEN")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  sightings JobSighting[]
+  matches   Match[]
+
+  @@index([mergeKey])
+  @@index([status, deadline])
+  @@map("jobs")
+}
+
+model JobSighting {
+  jobId         String @map("job_id") @db.Uuid
+  rawPostId     String @map("raw_post_id") @db.Uuid
+  positionIndex Int    @default(0) @map("position_index")
+
+  job     Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  rawPost RawPost @relation(fields: [rawPostId], references: [id], onDelete: Cascade)
+
+  @@id([rawPostId, positionIndex])
+  @@index([jobId])
+  @@map("job_sightings")
+}
+
+/// A user's criteria; every save is a new version so a score can be traced to what it was scored against.
+model Criteria {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  version     Int
+  description String   @default("")
+  rules       Json     @default("{\"salaryNotStated\":\"keep\"}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, version])
+  @@map("criteria")
+}
+
+/// status: NEW | SAVED | HIDDEN | APPLIED
+model Match {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  jobId           String    @map("job_id") @db.Uuid
+  criteriaVersion Int       @map("criteria_version")
+  score           Int
+  reasons         Json
+  rejectedBy      String?   @map("rejected_by")
+  status          String    @default("NEW")
+  statusAt        DateTime? @map("status_at") @db.Timestamptz
+  scoredAt        DateTime  @default(now()) @map("scored_at") @db.Timestamptz
+  notifiedAt      DateTime? @map("notified_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId, status, score(sort: Desc)])
+  @@map("matches")
+}
+
+/// kind: COLLECT | EXTRACT | MATCH | DIGEST
+model Run {
+  id         String    @id @default(uuid()) @db.Uuid
+  kind       String
+  trigger    String    @default("manual")
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+  counts     Json      @default("{}")
+  errors     Json      @default("[]")
+  note       String?
+
+  @@index([kind, startedAt(sort: Desc)])
+  @@map("runs")
+}
+
+model AiUsage {
+  day      DateTime @db.Date
+  provider String
+  calls    Int      @default(0)
+
+  @@id([day, provider])
+  @@map("ai_usage")
+}
+
+model TelegramLink {
+  userId   String    @id @map("user_id") @db.Uuid
+  chatId   String?   @map("chat_id")
+  linkCode String    @unique @map("link_code")
+  linkedAt DateTime? @map("linked_at") @db.Timestamptz
+  lastDigestOn DateTime? @map("last_digest_on") @db.Date
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("telegram_links")
+}
