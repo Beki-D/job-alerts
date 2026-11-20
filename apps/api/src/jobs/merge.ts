@@ -45,7 +45,7 @@ export async function recordPostJobs(prisma: PrismaService, rawPostId: string, j
     await tx.jobSighting.deleteMany({ where: { rawPostId } });
 
     const ids: string[] = [];
-    for (const job of jobs) {
+    for (const [index, job] of jobs.entries()) {
       const key = mergeKey(job);
       const existing = await tx.job.findFirst({ where: { mergeKey: key }, orderBy: { createdAt: 'asc' } });
       let jobId: string;
@@ -62,7 +62,8 @@ export async function recordPostJobs(prisma: PrismaService, rawPostId: string, j
       } else {
         jobId = (await tx.job.create({ data: { ...fields(job), mergeKey: key } })).id;
       }
-      await tx.jobSighting.create({ data: { jobId, rawPostId, positionIndex: job.positionIndex } });
+      // The post's own order, not the caller's numbers: duplicates there must not collide.
+      await tx.jobSighting.create({ data: { jobId, rawPostId, positionIndex: index } });
       ids.push(jobId);
     }
 

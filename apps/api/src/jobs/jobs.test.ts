@@ -51,6 +51,12 @@ describe('recordPostJobs', () => {
     expect(jobs.map((j) => j.title)).toEqual(['Backend Developer']);
   });
 
+  it('numbers positions itself, so repeated position numbers cannot collide', async () => {
+    const a = await rawPost(prisma, 'chan_a');
+    await recordPostJobs(prisma, a.id, [extractedJob({ title: 'One' }), extractedJob({ title: 'Two' })]);
+    expect((await prisma.jobSighting.findMany({ orderBy: { positionIndex: 'asc' } })).map((s) => s.positionIndex)).toEqual([0, 1]);
+  });
+
   it('keeps a job that another post still sights when one post is re-extracted', async () => {
     const a = await rawPost(prisma, 'chan_a');
     const b = await rawPost(prisma, 'chan_b');
