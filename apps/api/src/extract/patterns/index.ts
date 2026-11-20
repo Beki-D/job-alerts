@@ -26,6 +26,11 @@ export const CHANNEL_PROFILES: Record<string, ChannelProfile> = {
 
 const profileFor = (handle: string) => CHANNEL_PROFILES[handle.toLowerCase()] ?? DEFAULT;
 
+/** The first link that is this channel's own page for one job (not a listing or home page). */
+export function jobPageLink(handle: string, links: string[]): string | null {
+  return jobLink(links, profileFor(handle));
+}
+
 function jobLink(links: string[], profile: ChannelProfile): string | null {
   for (const l of links) {
     try {

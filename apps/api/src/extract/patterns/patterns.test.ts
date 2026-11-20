@@ -87,6 +87,14 @@ describe('extractByPattern', () => {
     expect(r).toEqual({ kind: 'closure', title: 'Video Editor', company: 'Sample Media' });
   });
 
+  it('sends a short Amharic job ad to AI', () => {
+    expect(extractByPattern('effoyjobs', post('ሼፍ ይፈልጋል — ፒዛ ቤት'))).toMatchObject({ kind: 'needs_ai', reason: 'amharic' });
+  });
+
+  it('treats a short Amharic post without a job signal as not a job', () => {
+    expect(extractByPattern('effoyjobs', post('የሎተሪ ውጤት ወጥቷል'))).toEqual({ kind: 'not_a_job' });
+  });
+
   it('treats a short post without any job signal as not a job', () => {
     expect(extractByPattern('effoyjobs', post('Lottery results are out! Click the link 👇'))).toEqual({ kind: 'not_a_job' });
   });

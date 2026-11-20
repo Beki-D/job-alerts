@@ -23,6 +23,7 @@
     "dotenv": "^18.0.10",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
+    "robots-parser": "^3.0.1",
     "rxjs": "^7.8.2",
     "zod": "^4.6.7"
   },

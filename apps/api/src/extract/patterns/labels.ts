@@ -62,4 +62,6 @@ export function amharicShare(text: string): number {
 }
 
 const JOB_WORDS = /\b(vacanc|hiring|job|position|apply|recruit|deadline|salary|candidate|internship)/i;
-export const looksLikeJob = (text: string) => JOB_WORDS.test(text) || hasAnyLabel(text);
+/** Amharic: work, employment, vacancy announcement, wanted/seeks, salary, application, position, experience. */
+const AMHARIC_JOB_WORDS = /(ስራ|ሥራ|ቅጥር|ማስታወቂያ|ይፈልጋል|እንቀጥራለን|ደመወዝ|ማመልከቻ|የስራ መደብ|ልምድ)/u;
+export const looksLikeJob = (text: string) => JOB_WORDS.test(text) || AMHARIC_JOB_WORDS.test(text) || hasAnyLabel(text);
