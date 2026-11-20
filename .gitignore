@@ -1,0 +1,9 @@
+# Local working material (owner's rule: write-ups, plans and notes stay out of git)
+docs/
+# Third-party reference material and clones (not ours to redistribute)
+reference/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
