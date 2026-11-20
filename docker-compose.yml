@@ -14,5 +14,24 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://job_alerts:${DB_PASSWORD:-job_alerts}@db:5432/job_alerts
+      # Ollama runs on the laptop itself, outside Docker.
+      OLLAMA_URL: ${OLLAMA_URL_FROM_DOCKER:-http://host.docker.internal:11434}
+      WEB_ORIGIN: http://localhost:4901
+    ports: ["127.0.0.1:4900:4900"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    ports: ["127.0.0.1:4901:80"]
+    depends_on: [api]
+    restart: unless-stopped
+
 volumes:
   db-data:
