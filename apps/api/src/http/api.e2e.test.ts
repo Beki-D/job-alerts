@@ -130,4 +130,12 @@ describe('HTTP API', () => {
       pipeline.run = original;
     }
   });
+
+  it('shows the Telegram link code and whether a chat is linked', async () => {
+    const res = await http().get('/api/telegram/link');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ linked: false, botUsername: null });
+    expect(res.body.linkCode).toMatch(/^[0-9a-f]{8}$/);
+  });
 });
+

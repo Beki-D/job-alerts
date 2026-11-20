@@ -22,6 +22,7 @@
     "cheerio": "^1.2.0",
     "cron": "^4.4.0",
     "dotenv": "^18.0.10",
+    "grammy": "^1.46.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "robots-parser": "^3.0.1",
