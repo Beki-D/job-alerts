@@ -16,6 +16,8 @@ export interface Settings {
   backfillDays: number;
   catchUpDays: number;
   telegramBotToken: string;
+  /** Off in tests and one-off scripts: no cron, no startup run, no bot polling. */
+  scheduleEnabled: boolean;
 }
 
 const num = (v: string | undefined, d: number) => (v === undefined || v === '' ? d : Number(v));
@@ -38,5 +40,6 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     backfillDays: num(env.BACKFILL_DAYS, 3),
     catchUpDays: num(env.CATCH_UP_DAYS, 7),
     telegramBotToken: env.TELEGRAM_BOT_TOKEN ?? '',
+    scheduleEnabled: (env.SCHEDULE_ENABLED ?? 'true') !== 'false',
   };
 }
