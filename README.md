@@ -80,3 +80,29 @@ All in `.env` (see `.env.example`): AI keys and models, `AI_DAILY_CAP`, `COLLECT
   running, or the daily cap is reached). They are read on the next run.
 - **No digest:** check that the bot token is set, the chat is linked under Channels, and that
   there were new matches scoring at least `DIGEST_MIN_SCORE`.
+
+## Contributing
+
+`main` is protected — no one can push to it directly. All changes go through a pull request.
+
+1. **Fork** the repo (or create a branch from `main` if you're a collaborator).
+2. **Create a feature branch** from `main`:
+   ```bash
+   git checkout main
+   git pull origin main
+   git checkout -b feat/your-feature-name
+   # or fix/, chore/, docs/
+   ```
+3. **Make your changes**, then run the checks:
+   ```bash
+   pnpm test
+   pnpm typecheck
+   ```
+4. **Commit** with a conventional message prefix (`feat:`, `fix:`, `chore:`, `docs:`, `test:`).
+5. **Push** your branch and open a pull request against `main`.
+6. A reviewer must **approve** the PR before it can be merged (at least 1 approving review required).
+
+Branch naming examples: `feat/telegram-digest`, `fix/date-parsing`, `docs/readme-setup`,
+`chore/deps`.
+
+Please keep PRs small and focused, and include a short description of what changed and why.
