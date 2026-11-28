@@ -41,4 +41,10 @@ describe('parsePreview', () => {
   it('handles an empty page', () => {
     expect(parsePreview(fixture('page-empty.html'))).toMatchObject({ posts: [], oldestPostId: null });
   });
+
+  it('final.bad-link a malformed link is skipped instead of failing the page', () => {
+    const html = '<div class="js-widget_message" data-post="c/5"><div class="tgme_widget_message_text"><a href="http://exa mple.com/%">x</a> ok</div><a class="tgme_widget_message_date"><time datetime="2026-11-20T08:00:00Z"></time></a></div>';
+    expect(parsePreview(html).posts[0]).toMatchObject({ postId: 5, links: [] });
+  });
 });
+\n

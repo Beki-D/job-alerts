@@ -99,4 +99,44 @@ describe('MatcherService', () => {
     await new MatcherService(prisma, ai, criteria, () => NOW).matchPending(user.id);
     expect(calls).toHaveLength(1);
   });
+
+  it('final.I5 loosening a rule brings a rule-hidden job back', async () => {
+    const user = await setup([extractedJob({ salaryAmount: 10000, salaryCurrency: 'ETB', salaryPeriod: 'month' })]);
+    await criteria.save(user.id, { description: 'x', rules: { salaryNotStated: 'keep', salaryFloor: { amount: 50000, currency: 'ETB', period: 'month' } } });
+    await new MatcherService(prisma, fakeAi().ai, criteria, () => NOW).matchPending(user.id);
+    await criteria.save(user.id, { description: 'x', rules: { salaryNotStated: 'keep' } });
+    await new MatcherService(prisma, fakeAi().ai, criteria, () => NOW).matchPending(user.id);
+    expect(await prisma.match.findFirstOrThrow()).toMatchObject({ status: 'NEW', rejectedBy: null, score: 82 });
+  });
+
+  it('final.I5 a rule that now rejects a new match hides it, but never a status the person chose', async () => {
+    const user = await setup([extractedJob({ title: 'Sales Officer' }), extractedJob({ title: 'Sales Lead', positionIndex: 1 })]);
+    await new MatcherService(prisma, fakeAi().ai, criteria, () => NOW).matchPending(user.id);
+    await prisma.match.updateMany({ where: { job: { title: 'Sales Lead' } }, data: { status: 'SAVED', statusAt: new Date() } });
+    await criteria.save(user.id, { description: 'x', rules: { salaryNotStated: 'keep', excludeWords: ['sales'] } });
+    await new MatcherService(prisma, fakeAi().ai, criteria, () => NOW).matchPending(user.id);
+    const byTitle = Object.fromEntries((await prisma.match.findMany({ include: { job: true } })).map((m) => [m.job.title, m.status]));
+    expect(byTitle).toEqual({ 'Sales Officer': 'HIDDEN', 'Sales Lead': 'SAVED' });
+  });
+
+  it('final.I6 scores the whole backlog in one call and reports what is left when AI stops', async () => {
+    const jobs = Array.from({ length: 5 }, (_, i) => extractedJob({ title: `Job ${i}`, positionIndex: i }));
+    const user = await setup(jobs);
+    const report = await new MatcherService(prisma, fakeAi().ai, criteria, () => NOW).matchPending(user.id, 2);
+    expect(report).toMatchObject({ scored: 5, remaining: 0 });
+    let n = 0;
+    await prisma.match.deleteMany();
+    const flaky = fakeAi(async () => { if (++n > 2) throw new AiUnavailable(['down']); return { score: 60, fits: [], concerns: [], unknown: [] }; });
+    const r2 = await new MatcherService(prisma, flaky.ai, criteria, () => NOW).matchPending(user.id, 2);
+    expect(r2).toMatchObject({ scored: 2, remaining: 3 });
+  });
+
+  it('final.I7 two scorings at once do not score the same job twice', async () => {
+    const user = await setup();
+    const { ai, calls } = fakeAi(async () => { await new Promise((r) => setTimeout(r, 50)); return { score: 70, fits: [], concerns: [], unknown: [] }; });
+    const m = new MatcherService(prisma, ai, criteria, () => NOW);
+    await Promise.all([m.matchPending(user.id), m.matchPending(user.id)]);
+    expect(calls).toHaveLength(1);
+  });
 });
+\n

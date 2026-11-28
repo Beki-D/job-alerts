@@ -68,6 +68,45 @@ describe('recordPostJobs', () => {
   });
 });
 
+describe('final review fixes: merging', () => {
+  beforeEach(() => wipe(prisma));
+
+  it('final.I1 an edit that changes the deadline keeps the same job and its matches', async () => {
+    const a = await rawPost(prisma, 'chan_a');
+    const [jobId] = await recordPostJobs(prisma, a.id, [extractedJob()]);
+    const user = await prisma.user.create({ data: { name: 'U' } });
+    await prisma.match.create({ data: { userId: user.id, jobId: jobId!, criteriaVersion: 1, score: 80, status: 'SAVED', reasons: {} } });
+    const [after] = await recordPostJobs(prisma, a.id, [extractedJob({ deadline: new Date('2026-12-15T00:00:00Z'), salaryText: 'Negotiable' })]);
+    expect(after).toBe(jobId);
+    expect(await prisma.job.findUniqueOrThrow({ where: { id: jobId! } })).toMatchObject({ salaryText: 'Negotiable' });
+    expect((await prisma.match.findFirstOrThrow()).status).toBe('SAVED');
+  });
+
+  it('final.I1 an edit overwrites corrected fields, not only empty ones', async () => {
+    const a = await rawPost(prisma, 'chan_a');
+    const [jobId] = await recordPostJobs(prisma, a.id, [extractedJob({ location: 'Adama' })]);
+    await recordPostJobs(prisma, a.id, [extractedJob({ location: 'Addis Ababa' })]);
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: jobId! } })).location).toBe('Addis Ababa');
+  });
+
+  it('final.I2 generic titles without company and deadline are not merged across posts', async () => {
+    const a = await rawPost(prisma, 'chan_a');
+    const b = await rawPost(prisma, 'chan_b');
+    await recordPostJobs(prisma, a.id, [extractedJob({ title: 'Accountant', company: null, deadline: null })]);
+    await recordPostJobs(prisma, b.id, [extractedJob({ title: 'Accountant', company: null, deadline: null })]);
+    expect(await prisma.job.count()).toBe(2);
+  });
+
+  it('final.I2 a new post never merges into a closed job', async () => {
+    const a = await rawPost(prisma, 'chan_a');
+    const b = await rawPost(prisma, 'chan_b');
+    await recordPostJobs(prisma, a.id, [extractedJob()]);
+    await prisma.job.updateMany({ data: { status: 'CLOSED' } });
+    await recordPostJobs(prisma, b.id, [extractedJob()]);
+    expect(await prisma.job.count({ where: { status: 'OPEN' } })).toBe(1);
+  });
+});
+
 describe('applyClosure', () => {
   beforeEach(() => wipe(prisma));
 
@@ -80,6 +119,14 @@ describe('applyClosure', () => {
     expect(closed).toBe(1);
     const byCompany = Object.fromEntries((await prisma.job.findMany()).map((j) => [j.company, j.status]));
     expect(byCompany).toEqual({ 'Sample Media': 'CLOSED', 'Other Media': 'OPEN' });
+  });
+
+  it('final.I3 a closure without a company closes nothing when several jobs share the title', async () => {
+    const a = await rawPost(prisma, 'chan_a');
+    await recordPostJobs(prisma, a.id, [extractedJob({ title: 'Video Editor', company: 'One' })]);
+    const b = await rawPost(prisma, 'chan_a');
+    await recordPostJobs(prisma, b.id, [extractedJob({ title: 'Video Editor', company: 'Two' })]);
+    expect(await applyClosure(prisma, a.sourceId, { title: 'Video Editor' })).toBe(0);
   });
 
   it('closes nothing when the title does not match', async () => {

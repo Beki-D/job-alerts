@@ -15,6 +15,8 @@ export async function applyClosure(prisma: PrismaService, sourceId: string, clos
     .filter((j) => !closure.company || normalise(j.company) === normalise(closure.company))
     .map((j) => j.id);
   if (!ids.length) return 0;
+  // Without a company the title alone is too weak to close several jobs: close only an unambiguous one.
+  if (!closure.company && ids.length > 1) return 0;
   const { count } = await prisma.job.updateMany({ where: { id: { in: ids } }, data: { status: 'CLOSED' } });
   return count;
 }

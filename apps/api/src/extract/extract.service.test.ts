@@ -113,4 +113,25 @@ describe('ExtractService', () => {
     await new ExtractService(prisma, fakeAi(async () => 'not_a_job').ai, fakeDetail({}).fetcher).extractPending();
     expect((await prisma.rawPost.findUniqueOrThrow({ where: { id: p.id } })).extractState).toBe('NOT_A_JOB');
   });
+
+  it('final.I4 new posts the rules can read are not stuck behind posts waiting for AI', async () => {
+    for (let i = 0; i < 3; i++) {
+      const p = await post('effoyjobs', AMHARIC);
+      await prisma.rawPost.update({ where: { id: p.id }, data: { extractState: 'PENDING_AI' } });
+    }
+    const fresh = await post('freelance_ethio', AFRIWORK.replace(' ... [view details below]', ''));
+    const { ai } = fakeAi(async () => { throw new AiUnavailable(['down']); });
+    await new ExtractService(prisma, ai, fakeDetail({}).fetcher).extractPending(2);
+    expect((await prisma.rawPost.findUniqueOrThrow({ where: { id: fresh.id } })).extractState).toBe('EXTRACTED');
+  });
+
+  it('final.I4 after AI is unavailable once, the rest of the batch does not call it again', async () => {
+    await post('effoyjobs', AMHARIC);
+    await post('effoyjobs', AMHARIC);
+    const { ai, calls } = fakeAi(async () => { throw new AiUnavailable(['down']); });
+    await new ExtractService(prisma, ai, fakeDetail({}).fetcher).extractPending();
+    expect(calls).toHaveLength(1);
+    expect(await prisma.rawPost.count({ where: { extractState: 'PENDING_AI' } })).toBe(2);
+  });
 });
+\n
