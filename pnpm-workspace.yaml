@@ -6,3 +6,4 @@ onlyBuiltDependencies:
   - prisma
   - esbuild
   - '@swc/core'
+  - better-sqlite3

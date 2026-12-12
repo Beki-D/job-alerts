@@ -85,15 +85,20 @@ describe('CollectorService', () => {
   });
 
   it('collector.catch-up-cap: after a long gap stops at 7 days and flags the gap', async () => {
-    await source(1);
+    const channel = await source(1);
     const { fetcher } = fakeChannel([
       { id: 1, at: days(12), text: 'seen' },
       { id: 2, at: days(10), text: 'lost' },
       { id: 3, at: days(6), text: 'a' },
       { id: 4, at: days(1), text: 'b' },
     ]);
-    const report = await new CollectorService(prisma, fetcher, settings, () => NOW).collect();
+    const collector = new CollectorService(prisma, fetcher, settings, () => NOW);
+    const report = await collector.collect();
     expect(report.sources[0]).toMatchObject({ newPosts: 2, gap: true });
+    expect(await prisma.source.findUnique({ where: { id: channel.id } })).toMatchObject({ coverageGapAfterId: 1 });
+    expect((await collector.collect()).sources[0]).toMatchObject({ gap: true });
+    expect((await collector.collect(channel.id, true)).sources[0]).toMatchObject({ newPosts: 1, gap: false });
+    expect((await prisma.rawPost.findMany({ orderBy: { postId: 'asc' } })).map(post => post.postId)).toEqual([2, 3, 4]);
   });
 
   it('collector.one-source-fails: records the error and carries on', async () => {

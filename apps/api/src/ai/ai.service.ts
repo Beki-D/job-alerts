@@ -1,61 +1,110 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExtractedJob } from '../extract/types';
-import { AI_PROVIDERS, AI_SETTINGS, type AiProvider, AiUnavailable, type ExtractInput, ProviderError, type ScoreInput, type ScoreResult } from './ai.port';
+import { AI_SETTINGS, AiUnavailable, type ExtractInput, ProviderError, type ScoreBatchInput, type ScoreInput, type ScoreResult } from './ai.port';
+import { scoreBatchTask } from './score-batch';
+import { LLM_CLIENTS, type LlmClient } from './llm';
+import { type AiTask, EXTRACT_TASK, SCORE_TASK } from './tasks';
 
 export interface AiSettings {
-  /** Gemini free-tier calls per day before switching to the local model. */
-  aiDailyCap: number;
+  /** Provider names in the order they are tried, e.g. ['gemini', 'ollama']. */
+  chain: string[];
+  /** Per-task overrides of `chain`, keyed by task name ('extract', 'score'). */
+  taskChains: Record<string, string[]>;
+  /** Calls per day per provider before it is skipped. Missing or 0 means no cap. */
+  caps: Record<string, number>;
+  /** Wait before retrying a provider (overload and rate limits often clear within seconds). Default 3000. */
+  retryDelayMs?: number;
 }
 
 const today = () => new Date(new Date().toISOString().slice(0, 10));
 
-/** Tries providers in order: Gemini (until the daily cap), then Ollama. Each provider gets one retry on retryable errors. */
+/**
+ * Runs AI tasks on a configured chain of providers. Each provider is tried in order
+ * (skipped when unconfigured or over its daily cap) and gets one retry on retryable errors.
+ */
 @Injectable()
 export class AiService {
   private readonly log = new Logger('ai');
+  private readonly byName: Map<string, LlmClient>;
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(AI_PROVIDERS) private readonly providers: AiProvider[],
+    @Inject(LLM_CLIENTS) clients: LlmClient[],
     @Inject(AI_SETTINGS) private readonly settings: AiSettings,
-  ) {}
+  ) {
+    this.byName = new Map(clients.map((c) => [c.name, c]));
+  }
 
   extract(input: ExtractInput): Promise<ExtractedJob[] | 'not_a_job'> {
-    return this.run((p) => p.extract(input));
+    return this.run(EXTRACT_TASK, input);
   }
 
   score(input: ScoreInput): Promise<ScoreResult> {
-    return this.run((p) => p.score(input));
+    return this.run(SCORE_TASK, input);
   }
 
-  private async run<T>(call: (p: AiProvider) => Promise<T>): Promise<T> {
+  /** Scores several jobs of one set in one call; jobs missing from the answer are left out of the map. */
+  scoreBatch(input: ScoreBatchInput): Promise<Map<string, ScoreResult>> {
+    return this.run(scoreBatchTask(input.jobs.map((j) => j.ref)), input);
+  }
+
+  /** The chain a task uses, with each provider's model and whether it is configured (for status pages). */
+  describe(task: string): { name: string; model: string | null; configured: boolean; cap: number | null }[] {
+    return this.chainFor(task).map((name) => {
+      const c = this.byName.get(name);
+      return { name, model: c?.model ?? null, configured: c?.configured ?? false, cap: this.settings.caps[name] || null };
+    });
+  }
+
+  async run<I, O>(task: AiTask<I, O>, input: I): Promise<O> {
+    return (await this.runWithMeta(task, input)).result;
+  }
+
+  /** Like run, and says which provider and model answered ("provider:model" in `by`). */
+  async runWithMeta<I, O>(task: AiTask<I, O>, input: I): Promise<{ result: O; provider: string; model: string; by: string }> {
     const causes: string[] = [];
-    for (const provider of this.providers) {
-      if (provider.configured === false) {
-        causes.push(`${provider.name}: not configured`);
+    const request = task.request(input);
+    for (const name of this.chainFor(task.name)) {
+      const client = this.byName.get(name);
+      if (!client) {
+        causes.push(`${name}: unknown provider`);
         continue;
       }
-      if (provider.name === 'gemini' && (await this.usedToday('gemini')) >= this.settings.aiDailyCap) {
-        causes.push('gemini: daily cap reached');
+      if (!client.configured) {
+        causes.push(`${name}: not configured`);
+        continue;
+      }
+      const cap = this.settings.caps[name];
+      if (cap && (await this.usedToday(name)) >= cap) {
+        causes.push(`${name}: daily cap reached`);
         continue;
       }
       for (let attempt = 1; attempt <= 2; attempt++) {
-        await this.count(provider.name);
+        if (attempt > 1) await new Promise((r) => setTimeout(r, this.settings.retryDelayMs ?? 3000));
+        await this.count(name);
         try {
-          return await call(provider);
+          const response = await client.generate(request);
+          const result = task.parse(response.text);
+          const model = response.model ?? client.model;
+          return { result, provider: name, model, by: `${name}:${model}` };
         } catch (err) {
           const retryable = err instanceof ProviderError ? err.retryable : true;
           const message = err instanceof Error ? err.message : String(err);
-          this.log.warn(`${provider.name} failed (attempt ${attempt}): ${message}`);
+          this.log.warn(`${name} failed ${task.name} (attempt ${attempt}): ${message}`);
           if (!retryable || attempt === 2) {
-            causes.push(`${provider.name}: ${message}`);
+            causes.push(`${name}: ${message}`);
             break;
           }
         }
       }
     }
     throw new AiUnavailable(causes);
+  }
+
+  private chainFor(task: string): string[] {
+    const override = this.settings.taskChains[task];
+    return override && override.length ? override : this.settings.chain;
   }
 
   private async usedToday(provider: string): Promise<number> {

@@ -4,87 +4,114 @@ generator client {
   moduleFormat = "cjs"
 }
 
+/// SQLite for now. To move to Postgres: set provider = "postgresql", swap the driver adapter in
+/// src/prisma/adapter.ts, and create a fresh baseline migration (README → Database).
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
 }
 
 model User {
-  id        String   @id @default(uuid()) @db.Uuid
+  id        String   @id @default(uuid())
   name      String
   timezone  String   @default("Africa/Addis_Ababa")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at")
 
+  criteriaSets CriteriaSet[]
   criteria     Criteria[]
   matches      Match[]
   telegramLink TelegramLink?
+  profile      Profile?
+  cvs          Cv[]
+  applications Application[]
+  chatMessages ChatMessage[]
+  chatThreads  ChatThread[]
 
   @@map("users")
 }
 
-/// A place jobs come from. v1 has one type: a public Telegram channel read through t.me/s/.
+/// A place jobs come from. type: telegram_channel (public, read through t.me/s/<handle>) | website (handle is the listing page URL).
 model Source {
-  id            String    @id @default(uuid()) @db.Uuid
-  type          String    @default("telegram_channel")
-  handle        String    @unique
-  label         String
-  enabled       Boolean   @default(true)
-  lastPostId    Int?      @map("last_post_id")
-  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz
-  lastError     String?   @map("last_error")
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                  String    @id @default(uuid())
+  type                String    @default("telegram_channel")
+  handle              String    @unique
+  label               String
+  enabled             Boolean   @default(true)
+  /// Telegram: the domain whose links are a job's own page (for example afriworket.com).
+  jobHost             String?   @map("job_host")
+  /// Telegram: the post's first line is the job title when there is no "Job Title:" label.
+  titleFirstLine      Boolean   @default(false) @map("title_first_line")
+  /// Telegram: the company name follows a "_____" divider line.
+  companyAfterDivider Boolean   @default(false) @map("company_after_divider")
+  /// Website: only links containing this text are job pages (auto-detected when empty).
+  linkPattern         String?   @map("link_pattern")
+  /// The criteria set this source's jobs are scored by. Null means the user's first active set.
+  criteriaSetId       String?   @map("criteria_set_id")
+  lastPostId          Int?      @map("last_post_id")
+  lastCheckedAt       DateTime? @map("last_checked_at")
+  lastError           String?   @map("last_error")
+  coveredSince        DateTime? @map("covered_since")
+  coverageGapAfterId  Int?      @map("coverage_gap_after_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
 
-  posts RawPost[]
+  criteriaSet CriteriaSet? @relation(fields: [criteriaSetId], references: [id], onDelete: SetNull)
+  posts       RawPost[]
 
   @@map("sources")
 }
 
-/// A post exactly as collected. extractState: NEW | EXTRACTED | PENDING_AI | UNPARSED | NOT_A_JOB
+/// A post (for websites: one job page) exactly as collected. extractState: NEW | EXTRACTED | PENDING_AI | UNPARSED | NOT_A_JOB
 model RawPost {
-  id           String    @id @default(uuid()) @db.Uuid
-  sourceId     String    @map("source_id") @db.Uuid
+  id           String    @id @default(uuid())
+  sourceId     String    @map("source_id")
   postId       Int       @map("post_id")
-  postedAt     DateTime  @map("posted_at") @db.Timestamptz
-  editedAt     DateTime? @map("edited_at") @db.Timestamptz
+  postedAt     DateTime  @map("posted_at")
+  editedAt     DateTime? @map("edited_at")
   text         String
-  links        String[]  @default([])
+  /// JSON array of link strings (Json keeps this portable between SQLite and Postgres).
+  links        Json      @default("[]")
   html         String    @default("")
+  /// Website pages: the page address. Telegram posts: null (the link is t.me/<handle>/<postId>).
+  url          String?
   contentHash  String    @map("content_hash")
   extractState String    @default("NEW") @map("extract_state")
   extractNote  String?   @map("extract_note")
-  collectedAt  DateTime  @default(now()) @map("collected_at") @db.Timestamptz
+  collectedAt  DateTime  @default(now()) @map("collected_at")
 
   source    Source        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   sightings JobSighting[]
 
   @@unique([sourceId, postId])
+  @@unique([sourceId, url])
   @@index([extractState])
   @@map("raw_posts")
 }
 
 /// One job, possibly seen in several posts. status: OPEN | CLOSED
 model Job {
-  id              String    @id @default(uuid()) @db.Uuid
+  id              String    @id @default(uuid())
   title           String
   company         String?
   location        String?
   employmentType  String?   @map("employment_type")
   workArrangement String?   @map("work_arrangement")
-  salaryAmount    Decimal?  @map("salary_amount") @db.Decimal(14, 2)
+  salaryAmount    Decimal?  @map("salary_amount")
   salaryCurrency  String?   @map("salary_currency")
   salaryPeriod    String?   @map("salary_period")
   salaryText      String?   @map("salary_text")
-  deadline        DateTime? @db.Date
+  deadline        DateTime?
   deadlineText    String?   @map("deadline_text")
   applyUrl        String?   @map("apply_url")
   description     String
   language        String
   mergeKey        String    @map("merge_key")
   status          String    @default("OPEN")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
 
-  sightings JobSighting[]
-  matches   Match[]
+  sightings    JobSighting[]
+  matches      Match[]
+  applications Application[]
+  chatThreads  ChatThread[]
 
   @@index([mergeKey])
   @@index([status, deadline])
@@ -92,8 +119,8 @@ model Job {
 }
 
 model JobSighting {
-  jobId         String @map("job_id") @db.Uuid
-  rawPostId     String @map("raw_post_id") @db.Uuid
+  jobId         String @map("job_id")
+  rawPostId     String @map("raw_post_id")
   positionIndex Int    @default(0) @map("position_index")
 
   job     Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
@@ -104,50 +131,78 @@ model JobSighting {
   @@map("job_sightings")
 }
 
-/// A user's criteria; every save is a new version so a score can be traced to what it was scored against.
+/// A named group of criteria. Sources are assigned to a set and their jobs are scored by it.
+/// position orders the sets (lower first) and breaks ties when a job was seen in sources of several sets.
+/// Sets are archived, never deleted, so old matches keep pointing at what scored them.
+model CriteriaSet {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  name       String
+  position   Int
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versions Criteria[]
+  sources  Source[]
+  matches  Match[]
+
+  @@index([userId, position])
+  @@map("criteria_sets")
+}
+
+/// One version of a set's criteria; every save is a new version so a score can be traced to what it was scored against.
 model Criteria {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @map("user_id") @db.Uuid
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  setId       String   @map("set_id")
   version     Int
   description String   @default("")
   rules       Json     @default("{\"salaryNotStated\":\"keep\"}")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  createdAt   DateTime @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  set     CriteriaSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  matches Match[]
 
-  @@unique([userId, version])
+  @@unique([setId, version])
   @@map("criteria")
 }
 
-/// status: NEW | SAVED | HIDDEN | APPLIED
+/// status: NEW | SAVED | HIDDEN | APPLIED. setId: the set that owns the job now (its tab).
+/// criteriaId: the exact criteria version the score came from; the score is stale when that is not setId's current version.
 model Match {
-  id              String    @id @default(uuid()) @db.Uuid
-  userId          String    @map("user_id") @db.Uuid
-  jobId           String    @map("job_id") @db.Uuid
-  criteriaVersion Int       @map("criteria_version")
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  jobId           String    @map("job_id")
+  setId           String    @map("set_id")
+  criteriaId      String    @map("criteria_id")
   score           Int
   reasons         Json
   rejectedBy      String?   @map("rejected_by")
   status          String    @default("NEW")
-  statusAt        DateTime? @map("status_at") @db.Timestamptz
-  scoredAt        DateTime  @default(now()) @map("scored_at") @db.Timestamptz
-  notifiedAt      DateTime? @map("notified_at") @db.Timestamptz
+  statusAt        DateTime? @map("status_at")
+  scoredAt        DateTime  @default(now()) @map("scored_at")
+  notifiedAt      DateTime? @map("notified_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job      Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  set      CriteriaSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  criteria Criteria    @relation(fields: [criteriaId], references: [id], onDelete: Cascade)
 
   @@unique([userId, jobId])
   @@index([userId, status, score(sort: Desc)])
+  @@index([userId, setId, status, score(sort: Desc)])
   @@map("matches")
 }
 
 /// kind: COLLECT | EXTRACT | MATCH | DIGEST
 model Run {
-  id         String    @id @default(uuid()) @db.Uuid
+  id         String    @id @default(uuid())
   kind       String
   trigger    String    @default("manual")
-  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
-  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
   counts     Json      @default("{}")
   errors     Json      @default("[]")
   note       String?
@@ -156,8 +211,23 @@ model Run {
   @@map("runs")
 }
 
+model DiscoveryRun {
+  id         String    @id @default(uuid())
+  trigger    String
+  sourceId   String?   @map("source_id")
+  stage      String    @default("COLLECT")
+  status     String    @default("running")
+  sources    Json      @default("[]")
+  progress   Json      @default("{}")
+  startedAt  DateTime  @default(now()) @map("started_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([startedAt, id])
+  @@map("discovery_runs")
+}
+
 model AiUsage {
-  day      DateTime @db.Date
+  day      DateTime
   provider String
   calls    Int      @default(0)
 
@@ -165,14 +235,187 @@ model AiUsage {
   @@map("ai_usage")
 }
 
+/// Settings changed in the app (for example the Telegram bot token); they take priority over .env.
+model AppSetting {
+  key   String @id
+  value String
+
+  @@map("app_settings")
+}
+
 model TelegramLink {
-  userId   String    @id @map("user_id") @db.Uuid
+  userId   String    @id @map("user_id")
   chatId   String?   @map("chat_id")
   linkCode String    @unique @map("link_code")
-  linkedAt DateTime? @map("linked_at") @db.Timestamptz
-  lastDigestOn DateTime? @map("last_digest_on") @db.Date
+  linkedAt DateTime? @map("linked_at")
+  lastDigestOn DateTime? @map("last_digest_on")
+  includeDue   Boolean   @default(false) @map("include_due")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("telegram_links")
+}
+
+/// What applications draw on: the applicant's own knowledge (markdown) and contact details.
+model Profile {
+  userId    String   @id @map("user_id")
+  knowledge String   @default("")
+  /// { name?, email?, phone?, location?, links?: [{ label, url }] }
+  contact   Json     @default("{}")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+/// An uploaded CV. The file is kept in the database (portable, one backup). Removing archives it.
+/// textStatus: read | no_text | unsupported | edited
+model Cv {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  label      String
+  fileName   String    @map("file_name")
+  mimeType   String    @map("mime_type")
+  size       Int
+  data       Bytes
+  /// Text read from the file, or typed by the person; this is what models see.
+  text       String    @default("")
+  textStatus String    @default("read") @map("text_status")
+  isDefault  Boolean   @default(false) @map("is_default")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  archivedAt DateTime? @map("archived_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications Application[]
+
+  @@index([userId, archivedAt])
+  @@map("cvs")
+}
+
+/// One tracking record per user and job. status: SAVED | DRAFT | APPLIED.
+model Application {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  jobId       String    @map("job_id")
+  cvId        String?   @map("cv_id")
+  status      String    @default("DRAFT")
+  bookmarked  Boolean   @default(false)
+  appliedAt   DateTime? @map("applied_at")
+  notes       String    @default("")
+  outcome     String?
+  followUp    DateTime? @map("follow_up")
+  coverLetter String    @default("") @map("cover_letter")
+  /// [{ point, source: cv | knowledge | job }]
+  keyPoints   Json      @default("[]") @map("key_points")
+  /// Facts the model needed but did not find, as questions for the person: [string]
+  questions   Json      @default("[]")
+  answers     Json      @default("[]")
+  revisions   Json      @default("[]")
+  submission  Json?
+  /// The person's extra instruction for the last draft.
+  instruction String?
+  /// "provider:model" that wrote the last draft.
+  draftedBy   String?   @map("drafted_by")
+  /// Set when the person edits the letter by hand.
+  editedAt    DateTime? @map("edited_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  cv   Cv?  @relation(fields: [cvId], references: [id], onDelete: SetNull)
+  browserPreparation BrowserPreparation?
+
+  @@unique([userId, jobId])
+  @@index([userId, status])
+  @@index([userId, followUp])
+  @@map("applications")
+}
+
+model BrowserPreparation {
+  id            String   @id @default(uuid())
+  applicationId String   @unique @map("application_id")
+  origin        String
+  status        String
+  phase         String?
+  tokenHash     String?  @unique @map("token_hash")
+  tokenUntil    DateTime? @map("token_until")
+  attachCv      Boolean  @default(false) @map("attach_cv")
+  cvId          String?  @map("cv_id")
+  lease         String?
+  inputVersion  String?  @map("input_version")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  events        BrowserPreparationEvent[]
+
+  @@map("browser_preparations")
+}
+
+model BrowserPreparationEvent {
+  id            Int      @id @default(autoincrement())
+  preparationId String   @map("preparation_id")
+  action        String
+  stepKey       String?  @map("step_key")
+  detail        Json
+  at            DateTime @default(now())
+  preparation   BrowserPreparation @relation(fields: [preparationId], references: [id], onDelete: Cascade)
+
+  @@index([preparationId, id])
+  @@unique([preparationId, stepKey])
+  @@map("browser_preparation_events")
+}
+
+/// Saved conversations. Messages without a thread belong to the original general chat.
+model ChatThread {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  jobId     String?   @map("job_id")
+  title     String
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job       Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  messages  ChatMessage[]
+
+  @@unique([userId, jobId])
+  @@index([userId, updatedAt])
+  @@map("chat_threads")
+}
+
+/// Chat message. role: user | assistant
+model ChatMessage {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  threadId  String?  @map("thread_id")
+  role      String
+  text      String
+  /// "provider:model" for assistant messages.
+  provider  String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread    ChatThread?    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  proposals ChatProposal[]
+
+  @@index([userId, createdAt])
+  @@index([threadId, createdAt])
+  @@map("chat_messages")
+}
+
+/// A change a model proposed in chat; nothing changes until the person applies it.
+/// kind: criteria | add_source | knowledge_add | knowledge_replace. status: PENDING | APPLIED | DISMISSED | FAILED
+model ChatProposal {
+  id         String    @id @default(uuid())
+  messageId  String    @map("message_id")
+  kind       String
+  summary    String
+  payload    Json
+  status     String    @default("PENDING")
+  error      String?
+  resolvedAt DateTime? @map("resolved_at")
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("chat_proposals")
 }

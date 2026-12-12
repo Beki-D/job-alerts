@@ -51,3 +51,28 @@ describe('applyHardRules', () => {
     expect(applyHardRules(job(), { ...keep, excludeWords: ['end'] }).pass).toBe(true);
   });
 });
+
+describe('applyHardRules: rules ported from job-hunt-claude', () => {
+  const titles = { ...keep, titleKeywords: ['Flutter', 'full stack', 'mobile'] };
+
+  it('titleKeywords: the title must hold one of the phrases, on word boundaries, any case', () => {
+    expect(applyHardRules(job({ title: 'Senior FLUTTER Developer' }), titles).pass).toBe(true);
+    expect(applyHardRules(job({ title: 'Full Stack Engineer' }), titles).pass).toBe(true);
+    expect(applyHardRules(job({ title: 'Sales Representative', description: 'Flutter knowledge is a plus' }), titles)).toEqual({ pass: false, rule: 'title_keyword' });
+    expect(applyHardRules(job({ title: 'Automobile mechanic' }), titles).pass).toBe(false); // "mobile" inside a word does not count
+  });
+
+  it('remoteOutsideCountry: on-site at home is fine, on-site abroad is not, unknown places pass', () => {
+    const rules = { ...keep, remoteOutsideCountry: { countryCode: 'ET', localLocations: ['Addis Ababa'] } };
+    expect(applyHardRules(job({ location: 'Addis Ababa', workArrangement: 'On-site' }), rules).pass).toBe(true);
+    expect(applyHardRules(job({ location: 'Nairobi, Kenya', workArrangement: 'Hybrid' }), rules)).toEqual({ pass: false, rule: 'work_arrangement_abroad' });
+    expect(applyHardRules(job({ location: 'Berlin, Germany', workArrangement: 'Remote' }), rules).pass).toBe(true);
+    expect(applyHardRules(job({ location: 'Bole', workArrangement: 'On-site' }), rules).pass).toBe(true);
+  });
+
+  it('ignoreSalary: neither the floor nor "salary not stated" hides a job', () => {
+    const rules: Rules = { salaryNotStated: 'hide', ignoreSalary: true, salaryFloor: { amount: 999999, currency: 'ETB', period: 'month' } };
+    expect(applyHardRules(job(), rules).pass).toBe(true);
+    expect(applyHardRules(job({ salaryAmount: null }), rules).pass).toBe(true);
+  });
+});

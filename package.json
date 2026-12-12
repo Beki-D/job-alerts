@@ -4,7 +4,6 @@
   "packageManager": "pnpm@10.11.0",
   "engines": { "node": ">=22" },
   "scripts": {
-    "db:up": "docker compose up -d db",
     "dev:api": "pnpm --filter api start:dev",
     "dev:web": "pnpm --filter web dev",
     "test": "pnpm -r test",

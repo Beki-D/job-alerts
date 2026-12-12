@@ -9,7 +9,7 @@ describe('BotService.replyTo', () => {
   beforeEach(() => wipe(prisma));
   afterAll(() => prisma.$disconnect());
 
-  const bot = () => new BotService(new LinkService(prisma), { telegramBotToken: '', scheduleEnabled: false });
+  const bot = () => new BotService(new LinkService(prisma), { telegramBotToken: '', scheduleEnabled: false }, prisma);
 
   it('links with /start <code> and says so', async () => {
     const user = await prisma.user.create({ data: { name: 'U' } });

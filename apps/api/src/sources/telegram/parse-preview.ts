@@ -45,7 +45,12 @@ export function parsePreview(html: string): PreviewPage {
     body.find('a[href]').each((__, a) => {
       const href = $(a).attr('href') ?? '';
       if (!/^https?:\/\//.test(href)) return;
-      const host = new URL(href).hostname;
+      let host: string;
+      try {
+        host = new URL(href).hostname;
+      } catch {
+        return; // a malformed link must not fail the whole page
+      }
       if (!TELEGRAM_APP_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) links.add(href);
     });
     posts.push({

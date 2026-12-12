@@ -10,3 +10,11 @@ dist/
 node_modules/
 dist/
 *.tsbuildinfo
+
+# SQLite databases (the app's data and the test file)
+apps/api/data/
+
+# Local logs, editor/agent settings and scratch output
+*.log
+.claude/
+output/

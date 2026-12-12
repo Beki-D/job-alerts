@@ -4,11 +4,27 @@ export function testPrisma(): PrismaService {
   return new PrismaService();
 }
 
-/** Every table, children first. */
-const TABLES = [
-  'telegram_links', 'ai_usage', 'runs', 'matches', 'criteria', 'job_sightings', 'jobs', 'raw_posts', 'sources', 'users',
-];
-
+/** Empties every table, children first, through the ORM (no database-specific SQL). */
 export async function wipe(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe(`TRUNCATE ${TABLES.map((t) => `"${t}"`).join(', ')} CASCADE`);
+  await prisma.$transaction([
+    prisma.chatProposal.deleteMany(),
+    prisma.chatMessage.deleteMany(),
+    prisma.chatThread.deleteMany(),
+    prisma.application.deleteMany(),
+    prisma.cv.deleteMany(),
+    prisma.profile.deleteMany(),
+    prisma.appSetting.deleteMany(),
+    prisma.telegramLink.deleteMany(),
+    prisma.aiUsage.deleteMany(),
+    prisma.run.deleteMany(),
+    prisma.discoveryRun.deleteMany(),
+    prisma.match.deleteMany(),
+    prisma.criteria.deleteMany(),
+    prisma.source.deleteMany(),
+    prisma.criteriaSet.deleteMany(),
+    prisma.jobSighting.deleteMany(),
+    prisma.job.deleteMany(),
+    prisma.rawPost.deleteMany(),
+    prisma.user.deleteMany(),
+  ]);
 }

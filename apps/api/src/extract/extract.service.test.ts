@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AiService } from '../ai/ai.service';
 import { AiUnavailable, type ExtractInput } from '../ai/ai.port';
 import { testPrisma, wipe } from '../testing/db';
-import { extractedJob, rawPost } from '../testing/factories';
+import { extractedJob, rawPost, websitePage } from '../testing/factories';
 import type { DetailFetcher } from './detail-page';
 import { ExtractService } from './extract.service';
 import type { ExtractedJob } from './types';
@@ -114,6 +114,25 @@ describe('ExtractService', () => {
     expect((await prisma.rawPost.findUniqueOrThrow({ where: { id: p.id } })).extractState).toBe('NOT_A_JOB');
   });
 
+  it('website: a job page with structured data becomes a job without AI, applying on the page itself', async () => {
+    const ld = { '@type': 'JobPosting', title: 'Data Analyst', hiringOrganization: { name: 'Sample Bank' }, validThrough: '2026-12-20', description: '<p>SQL and reports.</p>' };
+    await websitePage(prisma, 'https://jobs.example/job/7', { text: 'Data Analyst at Sample Bank', html: `<script type="application/ld+json">${JSON.stringify(ld)}</script>` });
+    const { ai, calls } = fakeAi(async () => 'not_a_job');
+    const { fetcher, asked } = fakeDetail({});
+    await new ExtractService(prisma, ai, fetcher).extractPending();
+    expect(calls).toHaveLength(0);
+    expect(asked).toHaveLength(0);
+    expect(await prisma.job.findFirstOrThrow()).toMatchObject({ title: 'Data Analyst', company: 'Sample Bank', applyUrl: 'https://jobs.example/job/7' });
+  });
+
+  it('website: a page the rules cannot read goes to AI with the page as the apply link', async () => {
+    await websitePage(prisma, 'https://jobs.example/job/8', { text: AMHARIC });
+    const { ai, calls } = fakeAi(async () => [extractedJob({ title: 'Pastry Chef', applyUrl: null })]);
+    await new ExtractService(prisma, ai, fakeDetail({}).fetcher).extractPending();
+    expect(calls[0]!.channel).toBe('Example Jobs');
+    expect((await prisma.job.findFirstOrThrow()).applyUrl).toBe('https://jobs.example/job/8');
+  });
+
   it('final.I4 new posts the rules can read are not stuck behind posts waiting for AI', async () => {
     for (let i = 0; i < 3; i++) {
       const p = await post('effoyjobs', AMHARIC);
@@ -134,4 +153,3 @@ describe('ExtractService', () => {
     expect(await prisma.rawPost.count({ where: { extractState: 'PENDING_AI' } })).toBe(2);
   });
 });
-\n

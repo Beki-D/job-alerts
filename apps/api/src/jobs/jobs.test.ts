@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { extractedJob, rawPost } from '../testing/factories';
+import { extractedJob, freshMatch, rawPost } from '../testing/factories';
 import { testPrisma, wipe } from '../testing/db';
 import { applyClosure } from './closures';
 import { mergeKey, recordPostJobs } from './merge';
@@ -75,7 +75,7 @@ describe('final review fixes: merging', () => {
     const a = await rawPost(prisma, 'chan_a');
     const [jobId] = await recordPostJobs(prisma, a.id, [extractedJob()]);
     const user = await prisma.user.create({ data: { name: 'U' } });
-    await prisma.match.create({ data: { userId: user.id, jobId: jobId!, criteriaVersion: 1, score: 80, status: 'SAVED', reasons: {} } });
+    await prisma.match.create({ data: { ...(await freshMatch(prisma, user.id)), jobId: jobId!, score: 80, status: 'SAVED', reasons: {} } });
     const [after] = await recordPostJobs(prisma, a.id, [extractedJob({ deadline: new Date('2026-12-15T00:00:00Z'), salaryText: 'Negotiable' })]);
     expect(after).toBe(jobId);
     expect(await prisma.job.findUniqueOrThrow({ where: { id: jobId! } })).toMatchObject({ salaryText: 'Negotiable' });
