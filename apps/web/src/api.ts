@@ -48,7 +48,9 @@ export interface MatchItem {
 }
 
 export type StatusCounts = Record<MatchStatus, number>;
-export type MatchCounts = StatusCounts & { sets: (SetRef & StatusCounts)[] };
+/** Open new jobs by score band (Best 70+, Possible 50–69, below 50), and how many are being re-scored. */
+export interface NewBands { best: number; possible: number; low: number; rescoring: number }
+export type MatchCounts = StatusCounts & { newBands?: NewBands; sets: (SetRef & StatusCounts & { newBands?: NewBands })[] };
 
 export interface Rules {
   salaryFloor?: { amount: number; currency: string; period: 'month' | 'year' | 'hour' | 'day' };

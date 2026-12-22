@@ -4,7 +4,7 @@ import { Icon } from '../Icon';
 import { applicationsApi } from '../applicationsApi';
 import { isQuickApplyConnected, openApplicationInBrowser } from '../browserConnection';
 import { chatApi } from '../chatApi';
-import { api, type MatchCounts, type MatchItem, type MatchStatus, type SetRef, type StatusCounts } from '../api';
+import { api, type MatchCounts, type MatchItem, type MatchStatus, type NewBands, type SetRef, type StatusCounts } from '../api';
 
 const VIEWS: { key: string; label: string; status: MatchStatus; params: Record<string, string> }[] = [
   { key: 'new', label: 'New', status: 'NEW', params: { status: 'NEW' } },
@@ -28,7 +28,28 @@ const NEW_FILTERS: { key: NewFilter; label: string; minScore?: string; maxScore?
   { key: 'all', label: 'All new' },
 ];
 
-const BEST_EMPTY = 'No strong matches yet. Scores arrive as the AI works through new jobs — check Possible, or All new.';
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Why the Best or Possible band is empty, from the band counts: nothing new at all, jobs still being
+ * re-scored, or every job scored outside the band (and where those jobs are).
+ */
+export function bandEmptyText(filter: 'best' | 'possible', bands?: NewBands): string {
+  const label = filter === 'best' ? 'No strong matches (70+)' : 'No possible matches (50–69)';
+  if (!bands) return `${label}. Check All new.`;
+  const total = bands.best + bands.possible + bands.low;
+  if (total === 0) return 'No new jobs yet. They appear here after the next check of your sources.';
+  const parts: string[] = [];
+  if (filter === 'possible' && bands.best) parts.push(`${plural(bands.best, 'job')} scored 70+ (see Best matches)`);
+  const lower = filter === 'best' ? bands.possible + bands.low : bands.low;
+  if (lower) parts.push(`${plural(lower, 'job')} scored ${filter === 'best' ? 'below 70' : 'below 50'}`);
+  if (filter === 'best' && bands.possible) parts.push(`${bands.possible} of them in Possible`);
+  const rescoring = bands.rescoring ? ` ${plural(bands.rescoring, 'job is', 'jobs are')} being scored again against your latest criteria, so this can change.` : '';
+  const hint = filter === 'best' && !bands.possible && bands.low
+    ? ' If that keeps happening, your sources may not post jobs like the ones you want: add sources, or widen your criteria.'
+    : '';
+  return `${label}: ${parts.join('; ')}. See All new for everything.${rescoring}${hint}`;
+}
 
 /** "Deadline unknown", "Closes today", "3 days left"; soon = 3 days or fewer. */
 export function deadlineLabel(deadline: string | null, now = new Date()): { text: string; soon: boolean } {
@@ -346,7 +367,11 @@ export function Matches() {
   // New jobs are filtered by the three-way control; the other views keep the "Score at least" select.
   const newMode = view === 'new' ? NEW_FILTERS.find((f) => f.key === newFilter)! : undefined;
   const wantedScore = newMode ? newMode.minScore : minScore;
-  const emptyText = newMode?.key === 'best' ? BEST_EMPTY : newMode?.key === 'possible' ? 'No possible matches here. Check Best matches or All new.' : EMPTY[view]!;
+  const bandsFor = (c?: { newBands?: NewBands }) => c?.newBands;
+  const emptyFor = (bands?: NewBands) => newMode && newMode.key !== 'all' ? bandEmptyText(newMode.key, bands) : EMPTY[view]!;
+  const emptyText = emptyFor(bandsFor(chosen ?? counts.data));
+  const bandCount = (key: NewFilter, b?: NewBands) => !b ? undefined : key === 'best' ? b.best : key === 'possible' ? b.possible : b.best + b.possible + b.low;
+  const shownBands = bandsFor(chosen ?? counts.data);
   const base = {
     ...current.params, ...(wantedScore ? { minScore: wantedScore } : {}),
     ...(newMode?.maxScore ? { maxScore: newMode.maxScore } : {}),
@@ -396,6 +421,7 @@ export function Matches() {
               {NEW_FILTERS.map((f) => (
                 <button key={f.key} type="button" className={f.key === newFilter ? 'seg seg-on' : 'seg'} aria-pressed={f.key === newFilter} onClick={() => { setOffset(0); setNewFilter(f.key); }}>
                   {f.label}
+                  {bandCount(f.key, shownBands) !== undefined && <span className="count">{bandCount(f.key, shownBands)}</span>}
                 </button>
               ))}
             </div>
@@ -412,14 +438,14 @@ export function Matches() {
           )}
           <label className="search">
             <Icon name="search" size={17} />
-            <input aria-label="Search title, company or location" placeholder="Search jobs, companies, places…" value={q} maxLength={200} onChange={(e) => { setOffset(0); setQ(e.target.value); }} />
+            <input aria-label="Search title, company or location" placeholder="Search jobs…" value={q} maxLength={200} onChange={(e) => { setOffset(0); setQ(e.target.value); }} />
           </label>
         </div>
         {grouped ? (
           <>
             {counts.data && sections.length === 0 && <div className="empty">{EMPTY[view]}</div>}
             {sections.map((s) => (
-              <SetSection key={s.id} set={s} count={inView(s)} params={base} emptyText={emptyText} onOpen={setSelected} onSeeAll={() => { setOffset(0); setSetId(s.id); }} />
+              <SetSection key={s.id} set={s} count={inView(s)} params={base} emptyText={emptyFor(s.newBands)} onOpen={setSelected} onSeeAll={() => { setOffset(0); setSetId(s.id); }} />
             ))}
           </>
         ) : (

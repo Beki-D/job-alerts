@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockApi, renderWithClient } from '../test-utils';
-import { Matches } from './Matches';
+import { bandEmptyText, Matches } from './Matches';
 
 const match = (over: Record<string, unknown> = {}) => ({
   id: 'm1',
@@ -79,6 +79,32 @@ test('shows counts on the tabs', async () => {
   expect(await screen.findByRole('button', { name: /Applied\s*2/ })).toBeInTheDocument();
 });
 
+test('the score-band tabs show their counts, and an empty Best tab says why instead of "scores arrive"', async () => {
+  const lowOnly = { ...counts, NEW: 80, newBands: { best: 0, possible: 0, low: 80, rescoring: 0 }, sets: [{ ...counts.sets[0]!, NEW: 80, newBands: { best: 0, possible: 0, low: 80, rescoring: 0 } }] };
+  mockApi({ 'GET /api/matches': { total: 0, items: [] }, 'GET /api/matches/counts': lowOnly });
+  renderWithClient(<Matches />);
+  expect(await screen.findByRole('button', { name: /Best matches \(70\+\)\s*0/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Possible \(50–69\)\s*0/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /All new\s*80/ })).toBeInTheDocument();
+  expect(await screen.findByText(/80 jobs scored below 70/)).toBeInTheDocument();
+  expect(screen.queryByText(/Scores arrive/)).not.toBeInTheDocument();
+});
+
+describe('bandEmptyText', () => {
+  const b = (best: number, possible: number, low: number, rescoring = 0) => ({ best, possible, low, rescoring });
+  test('no new jobs at all', () => expect(bandEmptyText('best', b(0, 0, 0))).toMatch(/^No new jobs yet/));
+  test('everything scored low: says so and hints at sources', () => {
+    expect(bandEmptyText('best', b(0, 0, 3))).toBe('No strong matches (70+): 3 jobs scored below 70. See All new for everything. If that keeps happening, your sources may not post jobs like the ones you want: add sources, or widen your criteria.');
+  });
+  test('points to Possible when that is where the jobs are', () => {
+    expect(bandEmptyText('best', b(0, 2, 1))).toBe('No strong matches (70+): 3 jobs scored below 70; 2 of them in Possible. See All new for everything.');
+  });
+  test('Possible points up to Best and mentions re-scoring', () => {
+    expect(bandEmptyText('possible', b(1, 0, 0, 1))).toBe('No possible matches (50–69): 1 job scored 70+ (see Best matches). See All new for everything. 1 job is being scored again against your latest criteria, so this can change.');
+  });
+  test('without band counts (older API) it still reads fine', () => expect(bandEmptyText('best')).toBe('No strong matches (70+). Check All new.'));
+});
+
 test('shows days left and flags a close deadline', async () => {
   const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
   mockApi(routes([match({ job: { ...match().job, deadline: soon } })]));
@@ -142,7 +168,7 @@ test('shows the description on request', async () => {
 test('an empty list says what to do next', async () => {
   mockApi(routes([]));
   renderWithClient(<Matches />);
-  expect(await screen.findByText(/No strong matches yet\. Scores arrive as the AI works through new jobs/)).toBeInTheDocument();
+  expect(await screen.findByText("No strong matches (70+). Check All new.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'All new' }));
   expect(await screen.findByText(/No matches yet/)).toBeInTheDocument();
 });

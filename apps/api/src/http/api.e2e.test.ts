@@ -254,7 +254,24 @@ describe('HTTP API', () => {
     await jobWithMatch({ status: 'SAVED', title: 'Designer' });
     const body = (await http().get('/api/matches/counts')).body;
     expect(body).toMatchObject({ NEW: 1, SAVED: 1, HIDDEN: 0, APPLIED: 0 });
-    expect(body.sets).toEqual([{ id: await defaultSetId(), name: 'Default', archived: false, NEW: 1, SAVED: 1, HIDDEN: 0, APPLIED: 0 }]);
+    expect(body.sets).toEqual([{ id: await defaultSetId(), name: 'Default', archived: false, NEW: 1, SAVED: 1, HIDDEN: 0, APPLIED: 0,
+      newBands: { best: 1, possible: 0, low: 0, rescoring: 0 } }]);
+  });
+
+  it('splits new jobs into the score bands the Jobs tabs filter by, and counts ones being re-scored', async () => {
+    const jobs: [number, string?, Date?][] = [[90], [70], [69], [50], [49], [10], [95, 'SAVED'], [95, 'NEW', new Date('2020-01-01')]];
+    for (const [i, [score, status, deadline]] of jobs.entries()) await jobWithMatch({ score, status, deadline, title: `Job ${i}` });
+    const stale = await jobWithMatch({ score: 15, title: 'Stale job' });
+    const setId = await defaultSetId();
+    const older = await prisma.criteria.create({ data: { userId: stale.userId, setId, version: 0, description: 'old', rules: { salaryNotStated: 'keep' } } });
+    await prisma.match.update({ where: { id: stale.id }, data: { criteriaId: older.id } });
+    const body = (await http().get('/api/matches/counts')).body;
+    expect(body.NEW).toBe(7);
+    expect(body.newBands).toEqual({ best: 2, possible: 2, low: 3, rescoring: 1 });
+    expect(body.sets[0].newBands).toEqual(body.newBands);
+    // The bands agree with what the tabs list.
+    expect((await http().get('/api/matches?status=NEW&minScore=70')).body.total).toBe(2);
+    expect((await http().get('/api/matches?status=NEW&minScore=50&maxScore=69')).body.total).toBe(2);
   });
 
   it('lists recent runs and whether a run is going', async () => {
