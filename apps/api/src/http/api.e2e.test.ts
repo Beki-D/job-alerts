@@ -75,6 +75,13 @@ describe('HTTP API', () => {
     expect(await prisma.application.findFirst({ where: { jobId: match.jobId } })).toMatchObject({ status: 'APPLIED' });
   });
 
+  it('undoing an accidental "Mark applied" leaves no empty draft behind', async () => {
+    const match = await jobWithMatch();
+    await http().patch(`/api/matches/${match.id}`).send({ status: 'APPLIED' }).expect(200);
+    await http().patch(`/api/matches/${match.id}`).send({ status: 'NEW' }).expect(200);
+    expect(await prisma.application.count({ where: { jobId: match.jobId } })).toBe(0);
+  });
+
   it('lists matches best first with job, reasons, channel and post link; hidden ones left out by default', async () => {
     await jobWithMatch({ score: 60, title: 'Data Analyst' });
     await jobWithMatch({ score: 90, title: 'Backend Developer' });

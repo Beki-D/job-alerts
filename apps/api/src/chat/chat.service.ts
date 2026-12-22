@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SourcesService } from '../sources/sources.service';
 import { CHAT_TASK, HISTORY_LIMIT, KNOWLEDGE_LIMIT, MAX_PROPOSALS } from './chat.task';
 import { applyProposal, fromDraft, loadContext, ProposalInvalid, type ValidProposal } from './proposals';
+import { localToday } from '../config/today';
 
 export interface ProposalItem {
   id: string;
@@ -115,7 +116,7 @@ export class ChatService {
       return { job: job ? { ...job, description: job.description.slice(0, 6000) } : null, match, application };
     }
     const sets = (await activeSets(this.prisma, userId)).slice(0, 8);
-    const today = new Date(new Date().toISOString().slice(0, 10));
+    const today = localToday();
     const fresh = freshMatchWhere(await currentCriteria(this.prisma, sets.map(s => s.id)));
     const [matches, applications] = await Promise.all([
       Promise.all(sets.map(async set => ({

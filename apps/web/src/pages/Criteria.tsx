@@ -13,12 +13,14 @@ const list = (s: string) => {
   });
 };
 
+type FloorPeriod = 'hour' | 'day' | 'month' | 'year';
+
 interface Form {
   name: string;
   description: string;
   floorAmount: string;
   floorCurrency: string;
-  floorPeriod: 'month' | 'year';
+  floorPeriod: FloorPeriod;
   employmentTypes: string;
   workArrangements: string;
   locations: string;
@@ -39,7 +41,7 @@ function toForm(c: CriteriaSet): Form {
     description: c.description,
     floorAmount: c.rules.salaryFloor ? String(c.rules.salaryFloor.amount) : '',
     floorCurrency: c.rules.salaryFloor?.currency ?? 'ETB',
-    floorPeriod: c.rules.salaryFloor?.period === 'year' ? 'year' : 'month',
+    floorPeriod: c.rules.salaryFloor?.period ?? 'month',
     employmentTypes: (c.rules.employmentTypes ?? []).join(', '),
     workArrangements: (c.rules.workArrangements ?? []).join(', '),
     locations: (c.rules.locations ?? []).join(', '),
@@ -191,11 +193,31 @@ function ArchiveSet({ set, others, onDone }: { set: CriteriaSet; others: Criteri
   );
 }
 
+const sameForm = (a: Form, b: Form) => a.name === b.name && JSON.stringify(toCriteria(a)) === JSON.stringify(toCriteria(b));
+
 function SetEditor({ set, others, onArchived }: { set: CriteriaSet; others: CriteriaSet[]; onArchived: () => void }) {
   const refresh = useRefreshAfterChange();
   const [form, setForm] = useState<Form>(() => toForm(set));
+  // The set the form was built from, and the criteria version a save may replace.
+  const [base, setBase] = useState(set);
+  const [expected, setExpected] = useState(set.version);
+  // The set changed elsewhere (e.g. chat applied a proposal): show it unless the user has unsaved edits.
+  // With edits, the old version is kept, so the save is refused (409) instead of overwriting the other change.
+  if (set !== base) {
+    if (sameForm(form, toForm(base)) || sameForm(form, toForm(set))) {
+      setForm(toForm(set));
+      setExpected(set.version);
+    }
+    setBase(set);
+  }
   const sources = useQuery({ queryKey: ['sources'], queryFn: api.sources });
-  const save = useMutation({ mutationFn: () => api.updateSet(set.id, { name: form.name, ...toCriteria(form) }), onSuccess: refresh });
+  const save = useMutation({
+    mutationFn: () => api.updateSet(set.id, { name: form.name, ...toCriteria(form), expectedVersion: expected }),
+    onSuccess: (saved) => {
+      setExpected(saved.version);
+      refresh();
+    },
+  });
   const preview = useMutation({ mutationFn: () => api.previewSet(set.id, toCriteria(form)) });
   const mine = sources.data?.items.filter((s) => s.criteriaSetId === set.id) ?? [];
 
@@ -284,7 +306,9 @@ function SetEditor({ set, others, onArchived }: { set: CriteriaSet; others: Crit
             </label>
             <label className="field tiny">
               <span>Per</span>
-              <select value={form.floorPeriod} disabled={form.ignoreSalary} onChange={(e) => change({ floorPeriod: e.target.value as 'month' | 'year' })}>
+              <select value={form.floorPeriod} disabled={form.ignoreSalary} onChange={(e) => change({ floorPeriod: e.target.value as FloorPeriod })}>
+                <option value="hour">hour</option>
+                <option value="day">day</option>
                 <option value="month">month</option>
                 <option value="year">year</option>
               </select>

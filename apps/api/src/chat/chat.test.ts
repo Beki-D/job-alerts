@@ -268,6 +268,12 @@ describe('ChatService', () => {
     expect(addFact('## Facts shared in chat', 'x')).toBe('## Facts shared in chat\n\n- x');
   });
 
+  it('adds a fact that only appears inside a longer one, but not an exact repeat', () => {
+    const k = '## Facts shared in chat\n\n- I know JavaScript well\n';
+    expect(addFact(k, 'I know Java')).toBe('## Facts shared in chat\n\n- I know JavaScript well\n- I know Java\n');
+    expect(addFact(k, 'I know JavaScript well')).toBe(k);
+  });
+
   it('replaces knowledge text only while it still occurs exactly once', async () => {
     const h = await setup();
     await prisma.profile.create({ data: { userId: h.userId, knowledge: 'I live in Addis.\nI have 3 years of experience.' } });

@@ -117,10 +117,20 @@ describe('PipelineService', () => {
     const checkpoint = await prisma.discoveryRun.create({ data: { trigger: 'manual', stage: 'EXTRACT' } });
     const pipeline = new PipelineService(prisma, f.collector, f.extract, f.matcher);
     expect(await pipeline.status()).toMatchObject({ id: checkpoint.id, status: 'interrupted' });
-    await pipeline.runAutomatic('startup');
-    expect(order).toEqual([]);
     expect(await pipeline.resume(checkpoint.id)).toBe(true);
     await vi.waitFor(() => expect(pipeline.isRunning()).toBe(false));
     expect(order).toEqual(['extract', 'extract']);
+  });
+
+  it('resumes a run left running by a crash on the next automatic run instead of stalling', async () => {
+    const order: string[] = [];
+    const f = fakes(order);
+    const checkpoint = await prisma.discoveryRun.create({ data: { trigger: 'schedule', stage: 'EXTRACT' } });
+    const pipeline = new PipelineService(prisma, f.collector, f.extract, f.matcher);
+    await pipeline.runAutomatic('startup');
+    expect(order).toEqual(['extract', 'extract']);
+    expect(await pipeline.status()).toMatchObject({ id: checkpoint.id, status: 'completed' });
+    await pipeline.runAutomatic('schedule');
+    expect(order.slice(2, 4)).toEqual(['collect', 'extract']);
   });
 });

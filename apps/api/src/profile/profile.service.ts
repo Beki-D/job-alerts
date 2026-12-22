@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -55,11 +55,19 @@ export class ProfileService {
   }
 
   /** Saves what is given and keeps the rest; the contact is replaced as a whole. */
-  async update(userId: string, input: { knowledge?: string; contact?: Contact }): Promise<ProfileData> {
+  async update(userId: string, input: { knowledge?: string; contact?: Contact; expectedUpdatedAt?: string | null }): Promise<ProfileData> {
     const data: { knowledge?: string; contact?: Contact } = {};
     if (input.knowledge !== undefined) data.knowledge = input.knowledge;
     if (input.contact !== undefined) data.contact = input.contact;
-    const row = await this.prisma.profile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+    const row = await this.prisma.$transaction(async (tx) => {
+      if (input.expectedUpdatedAt !== undefined) {
+        const current = await tx.profile.findUnique({ where: { userId }, select: { updatedAt: true } });
+        if ((current?.updatedAt.toISOString() ?? null) !== input.expectedUpdatedAt) {
+          throw new ConflictException('Your profile changed since you opened it (maybe from chat). Reload to see the latest, then save again.');
+        }
+      }
+      return tx.profile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+    });
     return { knowledge: row.knowledge, contact: readContact(row.contact), updatedAt: row.updatedAt };
   }
 }

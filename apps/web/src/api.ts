@@ -195,7 +195,7 @@ export const api = {
   setStatus: (id: string, status: MatchStatus) => call('PATCH', `/matches/${id}`, { status }),
   criteriaSets: (archived = false) => call<{ items: CriteriaSet[] }>('GET', `/criteria-sets${archived ? '?archived=1' : ''}`),
   createSet: (s: { name: string } & Partial<CriteriaInput>) => call<CriteriaSet>('POST', '/criteria-sets', s),
-  updateSet: (id: string, s: { name?: string } & Partial<CriteriaInput>) => call<CriteriaSet>('PUT', `/criteria-sets/${id}`, s),
+  updateSet: (id: string, s: { name?: string; expectedVersion?: number } & Partial<CriteriaInput>) => call<CriteriaSet>('PUT', `/criteria-sets/${id}`, s),
   reorderSets: (ids: string[]) => call<{ items: CriteriaSet[] }>('PUT', '/criteria-sets/order', { ids }),
   archiveSet: (id: string, moveSourcesTo: string) => call<{ items: CriteriaSet[] }>('POST', `/criteria-sets/${id}/archive`, { moveSourcesTo }),
   previewSet: (id: string, c: CriteriaInput) => call<{ items: PreviewItem[]; reason: string | null }>('POST', `/criteria-sets/${id}/preview`, c),

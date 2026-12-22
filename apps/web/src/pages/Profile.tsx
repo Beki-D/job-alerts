@@ -54,12 +54,30 @@ function toContact(f: Form): Contact {
 function ProfileForm({ profile }: { profile: ProfileData }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<Form>(() => toForm(profile));
+  // The profile the form was built from, and the version a save may overwrite.
+  const [base, setBase] = useState(profile);
+  const [expected, setExpected] = useState(profile.updatedAt);
   const [flash, setFlash] = useState(false);
+
+  // The profile changed elsewhere (e.g. chat added a fact): take the new value of every field the user hasn't
+  // touched. If they edited a field that also changed, keep their text and the old version, so the save is
+  // refused (409) instead of silently overwriting the other change.
+  if (profile !== base) {
+    const before = toForm(base);
+    const next = toForm(profile);
+    const contactTouched = JSON.stringify(toContact(form)) !== JSON.stringify(toContact(before));
+    const knowledgeTouched = form.knowledge !== before.knowledge;
+    const contactClash = contactTouched && JSON.stringify(toContact(next)) !== JSON.stringify(toContact(before));
+    const knowledgeClash = knowledgeTouched && next.knowledge !== before.knowledge;
+    setBase(profile);
+    setForm({ ...(contactTouched ? form : next), knowledge: knowledgeTouched ? form.knowledge : next.knowledge });
+    if (!contactClash && !knowledgeClash) setExpected(profile.updatedAt);
+  }
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const save = useMutation({
-    mutationFn: () => profileApi.saveProfile({ knowledge: form.knowledge, contact: toContact(form) }),
+    mutationFn: () => profileApi.saveProfile({ knowledge: form.knowledge, contact: toContact(form), expectedUpdatedAt: expected }),
     onSuccess: (saved) => {
       qc.setQueryData(['profile'], saved);
       setFlash(true);

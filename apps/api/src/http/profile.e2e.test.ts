@@ -44,6 +44,16 @@ describe('profile and CV API', () => {
     expect(knowledgeOnly.body).toMatchObject({ knowledge: 'new', contact: { name: 'Ada' } });
   });
 
+  it('refuses a save based on an older profile instead of overwriting it', async () => {
+    const first = (await http().put('/api/profile').send({ knowledge: 'a', expectedUpdatedAt: null })).body;
+    expect((await http().put('/api/profile').send({ knowledge: 'stale', expectedUpdatedAt: null })).status).toBe(409);
+    await new Promise((r) => setTimeout(r, 5)); // distinct updatedAt
+    const second = await http().put('/api/profile').send({ knowledge: 'a\n- fact from chat', expectedUpdatedAt: first.updatedAt });
+    expect(second.status).toBe(200);
+    expect((await http().put('/api/profile').send({ knowledge: 'stale', expectedUpdatedAt: first.updatedAt })).status).toBe(409);
+    expect((await http().get('/api/profile')).body.knowledge).toBe('a\n- fact from chat');
+  });
+
   it('rejects an invalid contact or oversized knowledge', async () => {
     expect((await http().put('/api/profile').send({ contact: { links: [{ label: 'x', url: 'ftp://a.dev' }] } })).status).toBe(400);
     expect((await http().put('/api/profile').send({ contact: { name: 'a'.repeat(201) } })).status).toBe(400);

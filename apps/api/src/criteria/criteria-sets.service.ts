@@ -164,7 +164,7 @@ export class CriteriaSetService {
       if (input.description !== undefined || rules !== undefined) {
         const latest = await tx.criteria.findFirstOrThrow({ where: { setId }, orderBy: { version: 'desc' } });
         if (input.expectedVersion !== undefined && latest.version !== input.expectedVersion) {
-          throw new CriteriaSetConflict('The criteria changed after this proposal. Ask again before applying.');
+          throw new CriteriaSetConflict('These criteria changed in the meantime (maybe from chat). Reload to see the latest, then try again.');
         }
         await tx.criteria.create({
           data: {

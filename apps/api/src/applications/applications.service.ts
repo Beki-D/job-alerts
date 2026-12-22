@@ -5,6 +5,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRAFT_TASK, type DraftOutput } from './draft.task';
 import { preparationStatus, reportBrowserApplied } from './quick-apply.service';
+import { localToday } from '../config/today';
 
 export type ApplicationStatus = 'SAVED' | 'DRAFT' | 'APPLIED';
 export type ApplicationView = 'saved' | 'due' | 'needs-you';
@@ -65,7 +66,7 @@ const snapshot = (r: Row): WritingSnapshot => ({
   at: r.updatedAt.toISOString(),
 });
 const history = (r: Row) => [...array<WritingSnapshot>(r.revisions), snapshot(r)].slice(-40);
-const dueDay = () => new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}T00:00:00Z`);
+const dueDay = () => localToday();
 const activeOutcomes: Prisma.ApplicationWhereInput = { OR: [{ outcome: null }, { outcome: { notIn: ['OFFER', 'REJECTED', 'WITHDRAWN'] } }] };
 const sensitiveQuestion = /\b(password|passcode|secret|one[ -]time code|credit card|debit card|bank account|social security|national id|passport|tax id|pin)\b/i;
 const reusable = (item: unknown): item is ApplicationAnswer => {
@@ -325,8 +326,13 @@ export class ApplicationsService {
           where: key, create: { userId, jobId: match.jobId, status, bookmarked: true }, update: { bookmarked: true, ...(record?.status === 'APPLIED' ? { status: 'DRAFT', appliedAt: null } : {}) },
         });
       } else if (status !== 'APPLIED' && record) {
-        if (record.status === 'SAVED' && !record.notes && !record.outcome && !record.followUp && !record.coverLetter
-          && !array(record.answers).length && !array(record.revisions).length && !record.submission) {
+        const untouched = !record.notes && !record.outcome && !record.followUp && !record.coverLetter
+          && !array(record.answers).length && !array(record.revisions).length;
+        // An APPLIED record's submission is only a snapshot of the (empty) draft, so it doesn't count as content.
+        const emptySaved = record.status === 'SAVED' && untouched && !record.submission;
+        const emptyApplied = record.status === 'APPLIED' && untouched
+          && !await tx.browserPreparation.findUnique({ where: { applicationId: record.id }, select: { id: true } });
+        if (emptySaved || emptyApplied) {
           await tx.application.delete({ where: key });
         } else {
           await tx.application.update({

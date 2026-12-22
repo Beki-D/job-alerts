@@ -39,8 +39,21 @@ test('editing the knowledge enables Save and sends knowledge with contact', asyn
   expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Save profile' }));
   expect(await screen.findByText('Saved')).toBeInTheDocument();
-  expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ knowledge: 'Five years of Node.js. Open to remote.', contact: profile.contact });
+  expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ knowledge: 'Five years of Node.js. Open to remote.', contact: profile.contact, expectedUpdatedAt: profile.updatedAt });
   expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+});
+
+test('a change made elsewhere (chat) shows up in the form and is not overwritten by Save', async () => {
+  const fromChat = { ...profile, knowledge: 'Five years of Node.js.\n\n- 3 years of Flutter', updatedAt: '2026-12-02T10:00:00.000Z' };
+  const calls = mockApi({ ...base(), 'PUT /api/profile': fromChat });
+  const { client } = renderWithClient(<Profile />);
+  await screen.findByLabelText('Phone');
+  client.setQueryData(['profile'], fromChat);
+  expect(await screen.findByLabelText('What should applications know about you?')).toHaveValue(fromChat.knowledge);
+  await userEvent.type(screen.getByLabelText('Phone'), '1');
+  await userEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+  expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ knowledge: fromChat.knowledge, expectedUpdatedAt: fromChat.updatedAt });
 });
 
 test('a save error is shown', async () => {

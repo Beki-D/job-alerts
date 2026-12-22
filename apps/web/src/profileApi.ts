@@ -54,7 +54,7 @@ export interface CvPatch {
 
 export const profileApi = {
   profile: () => call<Profile>('GET', '/profile'),
-  saveProfile: (p: { knowledge?: string; contact?: Contact }) => call<Profile>('PUT', '/profile', p),
+  saveProfile: (p: { knowledge?: string; contact?: Contact; expectedUpdatedAt?: string | null }) => call<Profile>('PUT', '/profile', p),
   cvs: () => call<{ items: CvItem[] }>('GET', '/cvs'),
   uploadCv: (cv: NewCv) => call<CvItem>('POST', '/cvs', cv),
   cv: (id: string) => call<CvDetail>('GET', `/cvs/${id}`),

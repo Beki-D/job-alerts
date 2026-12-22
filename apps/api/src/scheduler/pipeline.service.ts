@@ -65,9 +65,26 @@ export class PipelineService {
     return { ...row, status };
   }
 
+  /**
+   * Scheduled and startup runs. A run left 'running' by a crash or restart (no in-process run) is resumed from its
+   * checkpoint, so collection never stalls waiting for someone to press Resume. A run the user cancelled is left alone.
+   */
   async runAutomatic(trigger: 'startup' | 'schedule') {
+    if (this.current) {
+      await this.current.promise;
+      return;
+    }
     const latest = await this.latest();
-    if (!latest || !['running', 'cancelled'].includes(latest.status)) await this.run(trigger);
+    if (latest?.status === 'cancelled') return;
+    if (latest?.status === 'running') {
+      await this.start(this.resumeTrigger(latest), latest.sourceId ?? undefined, latest);
+      return;
+    }
+    await this.run(trigger);
+  }
+
+  private resumeTrigger(run: DiscoveryRun): Trigger {
+    return run.trigger === 'startup' || run.trigger === 'schedule' ? run.trigger : 'manual';
   }
 
   cancel(id: string) {
@@ -80,8 +97,7 @@ export class PipelineService {
     if (this.current) return false;
     const latest = await this.latest();
     if (this.current || latest?.id !== id || !['running', 'cancelled'].includes(latest.status)) return false;
-    const trigger: Trigger = latest.trigger === 'startup' || latest.trigger === 'schedule' ? latest.trigger : 'manual';
-    void this.start(trigger, latest.sourceId ?? undefined, latest).catch(error => this.log.error('Resumed check failed', error));
+    void this.start(this.resumeTrigger(latest), latest.sourceId ?? undefined, latest).catch(error => this.log.error('Resumed check failed', error));
     return true;
   }
 

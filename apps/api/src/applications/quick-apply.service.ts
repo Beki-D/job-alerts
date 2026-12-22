@@ -4,6 +4,7 @@ import type { BrowserPreparation, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { applicationRoutes, publicHttps } from './apply-routes';
 import { AFRIWORK_APP_ORIGIN, afriworkLaunch, TELEGRAM_WEB_ORIGIN } from './telegram-apply';
+import { localToday } from '../config/today';
 
 const TTL = 5 * 60_000;
 const MAX_TICKETS = 25;
@@ -97,7 +98,7 @@ export class QuickApplyService {
       include: { job: { select: { status: true, deadline: true } }, cv: { select: { archivedAt: true, label: true } } },
     });
     if (!application) throw new NotFoundException('No such application.');
-    const today = new Date(new Date().toISOString().slice(0, 10));
+    const today = localToday();
     if (application.status === 'APPLIED' || application.job.status !== 'OPEN' || (application.job.deadline && application.job.deadline < today)) {
       throw new ConflictException('This job is closed or already marked applied.');
     }
@@ -127,7 +128,7 @@ export class QuickApplyService {
       return this.prisma.$transaction(async tx => {
         const app = await tx.application.findFirst({ where: { id: ticket.applicationId, userId: ticket.userId },
           include: { job: { select: { title: true, company: true, status: true, deadline: true } } } });
-        const today = new Date(new Date().toISOString().slice(0, 10));
+        const today = localToday();
         if (!app || app.status === 'APPLIED' || app.updatedAt.getTime() !== ticket.applicationVersion || app.job.status !== 'OPEN'
           || (app.job.deadline && app.job.deadline < today)) {
           throw new ConflictException('The saved application changed. Create a new Quick Apply code.');
@@ -239,7 +240,7 @@ export class QuickApplyService {
       if (this.isActive(run)) throw new ConflictException('A browser step is already running.');
       if (automatic && run.status !== 'ready') throw new ConflictException('Open the extension to continue this page.');
       const app = await tx.application.findUniqueOrThrow({ where: { id: run.applicationId }, include: { job: true } });
-      const today = new Date(new Date().toISOString().slice(0, 10));
+      const today = localToday();
       if (app.status === 'APPLIED' || app.job.status !== 'OPEN' || (app.job.deadline && app.job.deadline < today)) {
         throw new ConflictException('This job is closed or marked applied.');
       }
@@ -285,7 +286,7 @@ export class QuickApplyService {
           const app = await tx.application.findUniqueOrThrow({ where: { id: run.applicationId }, select: {
             status: true, updatedAt: true, job: { select: { status: true, deadline: true } },
           } });
-          const today = new Date(new Date().toISOString().slice(0, 10));
+          const today = localToday();
           if (app.status === 'APPLIED' || app.job.status !== 'OPEN' || (app.job.deadline && app.job.deadline < today) || app.updatedAt.toISOString() !== run.inputVersion) {
             throw new ConflictException('The application changed. Pause and check the page before continuing.');
           }

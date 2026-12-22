@@ -237,8 +237,10 @@ export function fromDraft(d: ProposalDraft, ctx: ProposalContext): ValidProposal
 
 /** Adds a fact as a bullet under the "Facts shared in chat" heading (created at the end when missing); the same text is not added twice. */
 export function addFact(knowledge: string, text: string): string {
-  if (knowledge.includes(text)) return knowledge;
-  const bullet = `- ${text}`;
+  const fact = text.trim();
+  const same = (line: string) => line.trim().replace(/^[-*]\s+/, '').trim().toLowerCase() === fact.toLowerCase();
+  if (knowledge.split('\n').some(same)) return knowledge;
+  const bullet = `- ${fact}`;
   const lines = knowledge.split('\n');
   const at = lines.findIndex((l) => l.trim() === KNOWLEDGE_HEADING);
   if (at === -1) return `${knowledge.trimEnd()}${knowledge.trim() ? '\n\n' : ''}${KNOWLEDGE_HEADING}\n\n${bullet}\n`;

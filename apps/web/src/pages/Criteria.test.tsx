@@ -46,6 +46,16 @@ test('saving sends the name, description and rules of the selected set', async (
   expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ name: 'Default', description: 'Backend roles', rules: { excludeWords: ['sales', 'cashier'], salaryNotStated: 'keep' } });
 });
 
+test('an hourly salary floor stays hourly when the set is saved', async () => {
+  const rules = { salaryNotStated: 'keep', salaryFloor: { amount: 20, currency: 'USD', period: 'hour' } };
+  const calls = mockApi({ ...routes([set('set1', 'Default', 0, { rules, version: 3 })]), 'PUT /api/criteria-sets/set1': set('set1', 'Default', 0, { rules, version: 4 }) });
+  renderWithClient(<Criteria />);
+  await userEvent.type(await screen.findByLabelText(/What are you looking for/), 'Backend roles');
+  await userEvent.click(screen.getByRole('button', { name: 'Save Default' }));
+  await screen.findByText(/Saved/);
+  expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ expectedVersion: 3, rules: { salaryFloor: { amount: 20, currency: 'USD', period: 'hour' } } });
+});
+
 const putBody = (calls: { method: string; body: unknown }[]) => calls.find((c) => c.method === 'PUT')!.body as { rules: Record<string, unknown> };
 
 test('job title keywords are saved as a clean list', async () => {

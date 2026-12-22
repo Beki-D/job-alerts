@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser } from './current-user';
 import { applyContacts } from '../jobs/contacts';
 import { parseBody, postLink } from './validate';
+import { localToday } from '../config/today';
 
 const STATUSES = ['NEW', 'SAVED', 'HIDDEN', 'APPLIED'] as const;
 const query = z.object({
@@ -39,7 +40,7 @@ export class MatchesController {
   async list(@Query() raw: Record<string, string>) {
     const q = parseBody(query, raw);
     const userId = await this.user.id();
-    const today = new Date(new Date().toISOString().slice(0, 10));
+    const today = localToday();
     const deadlineFilter = q.deadlineWithinDays
       ? { deadline: { gte: today, lte: new Date(today.getTime() + q.deadlineWithinDays * 86_400_000) } }
       : q.includeExpired === 'true' ? {} : { OR: [{ deadline: null }, { deadline: { gte: today } }] };
@@ -122,7 +123,7 @@ export class MatchesController {
   @Get('counts')
   async counts() {
     const userId = await this.user.id();
-    const today = new Date(new Date().toISOString().slice(0, 10));
+    const today = localToday();
     const ctx = await this.setContext(userId);
     const [open, applied] = await Promise.all([
       this.prisma.match.groupBy({
