@@ -11,6 +11,12 @@ import { parseBody, postLink } from './validate';
 import { localToday } from '../config/today';
 
 const STATUSES = ['NEW', 'SAVED', 'HIDDEN', 'APPLIED'] as const;
+
+/** The score bands the Jobs page splits new jobs into (Best 70+, Possible 50–69, below 50). */
+const BEST_MIN = 70;
+const POSSIBLE_MIN = 50;
+type NewBands = { best: number; possible: number; low: number; rescoring: number };
+const noBands = (): NewBands => ({ best: 0, possible: 0, low: 0, rescoring: 0 });
 const query = z.object({
   status: z.enum([...STATUSES, 'ALL']).optional(),
   minScore: z.coerce.number().min(0).max(100).optional(),
@@ -118,7 +124,9 @@ export class MatchesController {
 
   /**
    * How many matches each tab holds (open, not expired; applied ones always count), in total and per
-   * set. Archived sets are listed only while they still hold matches.
+   * set. Archived sets are listed only while they still hold matches. `newBands` splits the open NEW
+   * matches by score band, so the page can say why a band is empty; `rescoring` counts the ones whose
+   * score came from older criteria and is being redone.
    */
   @Get('counts')
   async counts() {
@@ -133,6 +141,24 @@ export class MatchesController {
       }),
       this.prisma.match.groupBy({ by: ['setId'], where: { userId, status: 'APPLIED' }, _count: { _all: true } }),
     ]);
+    const openNew: Prisma.MatchWhereInput = { userId, status: 'NEW', job: { status: 'OPEN', OR: [{ deadline: null }, { deadline: { gte: today } }] } };
+    const [scored, stale] = await Promise.all([
+      this.prisma.match.findMany({ where: openNew, select: { setId: true, score: true } }),
+      this.prisma.match.groupBy({ by: ['setId'], where: { AND: [openNew, { NOT: ctx.fresh }] }, _count: { _all: true } }),
+    ]);
+    const bandsBySet = new Map(ctx.all.map((s) => [s.id, noBands()]));
+    const newBands = noBands();
+    const band = (score: number): keyof NewBands => (score >= BEST_MIN ? 'best' : score >= POSSIBLE_MIN ? 'possible' : 'low');
+    for (const { setId, score } of scored) {
+      newBands[band(score)]++;
+      const b = bandsBySet.get(setId);
+      if (b) b[band(score)]++;
+    }
+    for (const g of stale) {
+      newBands.rescoring += g._count._all;
+      const b = bandsBySet.get(g.setId);
+      if (b) b.rescoring += g._count._all;
+    }
     const empty = () => ({ NEW: 0, SAVED: 0, HIDDEN: 0, APPLIED: 0 });
     const bySet = new Map(ctx.all.map((s) => [s.id, empty()]));
     const totals = empty();
@@ -146,9 +172,9 @@ export class MatchesController {
     for (const g of open) add(g.setId, g.status, g._count._all);
     for (const g of applied) add(g.setId, 'APPLIED', g._count._all);
     const sets = ctx.all
-      .map((s) => ({ id: s.id, name: s.name, archived: s.archived, ...bySet.get(s.id)! }))
+      .map((s) => ({ id: s.id, name: s.name, archived: s.archived, ...bySet.get(s.id)!, newBands: bandsBySet.get(s.id)! }))
       .filter((s) => !s.archived || s.NEW + s.SAVED + s.HIDDEN + s.APPLIED > 0);
-    return { ...totals, sets };
+    return { ...totals, newBands, sets };
   }
 
   private setRef(byId: Map<string, { id: string; name: string; archived: boolean }>, setId: string) {

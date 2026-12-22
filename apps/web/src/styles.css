@@ -287,7 +287,7 @@ input, select, textarea { border-radius: 10px; }
 .jobs-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .filters { padding: 14px 16px; display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 0; }
 .filters .min-score { margin-left: 0; }
-.search { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 220px; max-width: 300px; flex: 1; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 10px; background: var(--surface); color: var(--muted); }
+.search { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 150px; max-width: 300px; flex: 1; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 10px; background: var(--surface); color: var(--muted); }
 .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .search input { border: 0; box-shadow: none !important; padding: 8px 0; background: transparent; }
 .table-scroll { overflow-x: auto; }
