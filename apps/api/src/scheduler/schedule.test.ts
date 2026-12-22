@@ -4,7 +4,7 @@ import { ScheduleService } from './schedule.service';
 
 function fakePipeline() {
   const triggers: string[] = [];
-  return { pipeline: { run: async (t: string) => { triggers.push(t); return {} as never; } } as unknown as PipelineService, triggers };
+  return { pipeline: { runAutomatic: async (t: string) => { triggers.push(t); } } as unknown as PipelineService, triggers };
 }
 
 describe('ScheduleService', () => {

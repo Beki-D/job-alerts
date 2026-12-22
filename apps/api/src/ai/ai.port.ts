@@ -1,5 +1,3 @@
-import type { ExtractedJob } from '../extract/types';
-
 export interface ExtractInput {
   channel: string;
   postedAt: Date;
@@ -20,24 +18,29 @@ export interface JobSummary {
 }
 
 export interface ScoreInput {
-  /** The person's own words; the only person-specific text that reaches a prompt. */
+  /** The criteria set's description, in the person's own words. */
   criteria: string;
   job: JobSummary;
+  /** The person's profile and CV, condensed (optional: previews and older callers leave it out). */
+  applicant?: string;
 }
+
+/** Several jobs scored in one call, against one set's criteria. `ref` ties each answer to its job. */
+export interface ScoreBatchInput {
+  criteria: string;
+  applicant: string;
+  jobs: (JobSummary & { ref: string })[];
+}
+
+export type Eligibility = 'eligible' | 'ineligible' | 'unknown';
 
 export interface ScoreResult {
   score: number;
+  /** ineligible: a confirmed unmet mandatory requirement or a stated restriction that excludes the person. */
+  eligibility?: Eligibility;
   fits: string[];
   concerns: string[];
   unknown: string[];
-}
-
-export interface AiProvider {
-  readonly name: 'gemini' | 'ollama';
-  /** False when the provider has no key or address configured; it is then skipped. */
-  readonly configured?: boolean;
-  extract(input: ExtractInput): Promise<ExtractedJob[] | 'not_a_job'>;
-  score(input: ScoreInput): Promise<ScoreResult>;
 }
 
 /** A provider call failed. `retryable`: worth one more try (rate limit, server error, timeout, bad output). */
@@ -56,5 +59,4 @@ export class AiUnavailable extends Error {
   }
 }
 
-export const AI_PROVIDERS = Symbol('AI_PROVIDERS');
 export const AI_SETTINGS = Symbol('AI_SETTINGS');

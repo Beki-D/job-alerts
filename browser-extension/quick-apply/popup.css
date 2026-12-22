@@ -1,0 +1,6 @@
+:root{color-scheme:light;font:14px system-ui,sans-serif;color:#1f2a24;background:#fafaf7}
+body{width:285px;margin:0;padding:16px}
+h1{font-size:18px;margin:0 0 12px}
+button{font:inherit;border-radius:8px;padding:8px;border:0;background:#2f5d46;color:white;cursor:pointer;width:100%;margin-top:8px}
+button:disabled{opacity:.65}
+p{line-height:1.45;margin:12px 0 0;overflow-wrap:anywhere}

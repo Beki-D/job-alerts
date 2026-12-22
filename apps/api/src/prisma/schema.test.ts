@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { seed } from '../seed/seed-data';
 import { testPrisma, wipe } from '../testing/db';
+import { freshMatch } from '../testing/factories';
 
 const prisma = testPrisma();
 
@@ -18,12 +19,12 @@ describe('data model', () => {
   it('keeps one match per user and job', async () => {
     const user = await prisma.user.create({ data: { name: 'U' } });
     const job = await prisma.job.create({ data: { title: 'T', description: '', language: 'en', mergeKey: 'k' } });
-    const match = { userId: user.id, jobId: job.id, criteriaVersion: 1, score: 50, reasons: { fits: [], concerns: [], unknown: [] } };
+    const match = { ...(await freshMatch(prisma, user.id)), jobId: job.id, score: 50, reasons: { fits: [], concerns: [], unknown: [] } };
     await prisma.match.create({ data: match });
     await expect(prisma.match.create({ data: match })).rejects.toMatchObject({ code: 'P2002' });
   });
 
-  it('seeds one local user, four channels and empty criteria, idempotently', async () => {
+  it('seeds one local user, a Default set with empty criteria holding the four channels, idempotently', async () => {
     await seed(prisma);
     await seed(prisma);
     expect(await prisma.user.count()).toBe(1);
@@ -31,6 +32,9 @@ describe('data model', () => {
       'Maroset', 'effoyjobs', 'freelance_ethio', 'geezjobs_ethiopia',
     ]);
     expect(await prisma.criteria.count()).toBe(1);
+    const set = await prisma.criteriaSet.findFirstOrThrow();
+    expect(set).toMatchObject({ name: 'Default', position: 0, archivedAt: null });
+    expect(await prisma.source.count({ where: { criteriaSetId: set.id } })).toBe(4);
     expect(await prisma.telegramLink.count()).toBe(1);
   });
 });

@@ -5,3 +5,9 @@
 docs
 reference
 .superpowers
+# Local SQLite data (CVs, profile, bot token) must never be baked into the image
+apps/api/data
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm

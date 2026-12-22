@@ -1,8 +1,8 @@
-import { Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { ConflictException, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PipelineService } from '../scheduler/pipeline.service';
 import { ScheduleService } from '../scheduler/schedule.service';
-import { postUrl } from './validate';
+import { postLink } from './validate';
 
 @Controller()
 export class RunsController {
@@ -13,7 +13,7 @@ export class RunsController {
     const items = await this.prisma.run.findMany({ orderBy: { startedAt: 'desc' }, take: Math.min(Number(limit) || 20, 100) });
     const today = new Date(new Date().toISOString().slice(0, 10));
     const usage = await this.prisma.aiUsage.findMany({ where: { day: today } });
-    return { running: this.pipeline.isRunning(), nextCollectAt: this.schedule.nextCollectAt(), aiCallsToday: Object.fromEntries(usage.map((u) => [u.provider, u.calls])), items };
+    return { running: this.pipeline.isRunning(), discovery: await this.pipeline.status(), nextCollectAt: this.schedule.nextCollectAt(), aiCallsToday: Object.fromEntries(usage.map((u) => [u.provider, u.calls])), items };
   }
 
   /** Starts collect → extract → match now; answers at once. */
@@ -21,6 +21,20 @@ export class RunsController {
   @HttpCode(202)
   refresh() {
     void this.pipeline.run('manual').catch(() => undefined);
+    return { started: true };
+  }
+
+  @Post('runs/:id/cancel')
+  @HttpCode(202)
+  cancel(@Param('id') id: string) {
+    if (!this.pipeline.cancel(id)) throw new ConflictException('This discovery run is no longer active.');
+    return { stopping: true };
+  }
+
+  @Post('runs/:id/resume')
+  @HttpCode(202)
+  async resume(@Param('id') id: string) {
+    if (!await this.pipeline.resume(id)) throw new ConflictException('This discovery run cannot be resumed.');
     return { started: true };
   }
 
@@ -34,8 +48,8 @@ export class RunsController {
     });
     return {
       items: posts.map((p) => ({
-        id: p.id, state: p.extractState, note: p.extractNote, channel: p.source.handle, postedAt: p.postedAt,
-        text: p.text.slice(0, 600), postUrl: postUrl(p.source.handle, p.postId),
+        id: p.id, state: p.extractState, note: p.extractNote, channel: p.source.handle, label: p.source.label, postedAt: p.postedAt,
+        text: p.text.slice(0, 600), postUrl: postLink(p.source, p),
       })),
     };
   }

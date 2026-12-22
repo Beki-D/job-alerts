@@ -16,7 +16,8 @@ export class DigestScheduler implements OnApplicationBootstrap, OnModuleDestroy 
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!this.settings.telegramBotToken || !this.settings.scheduleEnabled) return;
+    // The bot can be set up later in the app, so the schedule always runs; a tick without a bot does nothing.
+    if (!this.settings.scheduleEnabled) return;
     this.job = CronJob.from({ cronTime: '*/15 * * * *', onTick: () => void this.tick(), start: true });
     // After the bot has started (its bootstrap ran first; this module's providers come later).
     setTimeout(() => void this.tick(), 5_000);

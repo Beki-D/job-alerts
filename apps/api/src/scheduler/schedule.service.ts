@@ -27,7 +27,7 @@ export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy 
       this.job = CronJob.from({
         cronTime: this.settings.collectCron,
         timeZone: this.settings.timezone,
-        onTick: () => void this.pipeline.run('schedule'),
+        onTick: () => void this.pipeline.runAutomatic('schedule').catch(error => this.log.error('Scheduled collection failed', error)),
         start: true,
       });
     } catch (err) {
@@ -35,7 +35,7 @@ export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy 
     }
     this.log.log(`next collection at ${this.nextCollectAt()?.toISOString()}`);
     // Not awaited: the API must answer while the first run works.
-    void this.pipeline.run('startup');
+    void this.pipeline.runAutomatic('startup').catch(error => this.log.error('Startup collection failed', error));
   }
 
   nextCollectAt(): Date | null {

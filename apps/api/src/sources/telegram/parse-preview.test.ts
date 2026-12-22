@@ -47,4 +47,3 @@ describe('parsePreview', () => {
     expect(parsePreview(html).posts[0]).toMatchObject({ postId: 5, links: [] });
   });
 });
-\n

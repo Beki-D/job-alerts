@@ -3,45 +3,69 @@ import { parseDeadline } from '../dates';
 import type { ExtractedJob, PatternResult } from '../types';
 import { amharicShare, hasAnyLabel, labelValue, looksLikeJob, parseEmployment, parseSalary } from './labels';
 
-/** What differs between channels: where the title and company are, and which links are job pages. */
-interface ChannelProfile {
+/**
+ * How to read one source's posts; set per source in the app (stored on the source row).
+ * Nothing here is tied to a particular channel.
+ */
+export interface ChannelProfile {
+  /** The domain whose links are a job's own page (apply/detail), e.g. "afriworket.com". */
+  jobHost: string | null;
   /** The post's first line is the title when no "Job Title:" label exists. */
-  firstLineTitle: boolean;
-  /** Company from the block after the "____" divider (Afriwork). */
+  titleFirstLine: boolean;
+  /** Company from the block after the "____" divider. */
   companyAfterDivider: boolean;
-  /** Hosts whose links are the job's own page (apply/detail). */
-  jobHosts: string[];
-  /** Links on these paths are listings or navigation, never one job. */
-  navPaths: RegExp;
 }
 
-const DEFAULT: ChannelProfile = { firstLineTitle: false, companyAfterDivider: false, jobHosts: [], navPaths: /^\/$/ };
+export const PLAIN_PROFILE: ChannelProfile = { jobHost: null, titleFirstLine: false, companyAfterDivider: false };
 
-export const CHANNEL_PROFILES: Record<string, ChannelProfile> = {
-  freelance_ethio: { ...DEFAULT, companyAfterDivider: true, jobHosts: ['afriworket.com'] },
-  geezjobs_ethiopia: { ...DEFAULT, firstLineTitle: true, jobHosts: ['geezjobs.com'], navPaths: /^\/($|search-jobs|study\/)/ },
-  maroset: { ...DEFAULT, jobHosts: ['maroset.com'] },
-  effoyjobs: { ...DEFAULT, firstLineTitle: true, jobHosts: ['effoysira.com'] },
-};
+/** Links on these paths are listings or navigation, never one job. */
+const NAV_PATHS = /^\/($|search|study\/|category\/|categories\/|tag\/|page\/\d|about|contact|login|register)/i;
 
-const profileFor = (handle: string) => CHANNEL_PROFILES[handle.toLowerCase()] ?? DEFAULT;
-
-/** The first link that is this channel's own page for one job (not a listing or home page). */
-export function jobPageLink(handle: string, links: string[]): string | null {
-  return jobLink(links, profileFor(handle));
+/** "www.Example.com" → "example.com"; also accepts a pasted URL. */
+export function bareHost(value: string): string {
+  const v = value.trim().toLowerCase();
+  try {
+    return new URL(/^https?:\/\//.test(v) ? v : `https://${v}`).hostname.replace(/^www\./, '');
+  } catch {
+    return v.replace(/^www\./, '');
+  }
 }
 
-function jobLink(links: string[], profile: ChannelProfile): string | null {
+const onHost = (host: string, jobHost: string) => host === jobHost || host.endsWith(`.${jobHost}`);
+
+/** The first link that is this source's own page for one job (not a listing or home page). */
+export function jobPageLink(profile: ChannelProfile, links: string[]): string | null {
+  if (!profile.jobHost) return null;
+  const jobHost = bareHost(profile.jobHost);
   for (const l of links) {
     try {
       const u = new URL(l);
-      const host = u.hostname.replace(/^www\./, '');
-      if (profile.jobHosts.includes(host) && !profile.navPaths.test(u.pathname)) return l;
+      if (onHost(u.hostname.replace(/^www\./, '').toLowerCase(), jobHost) && !NAV_PATHS.test(u.pathname)) return l;
     } catch {
       /* not a URL */
     }
   }
   return null;
+}
+
+/** The domain most posts link to (ignoring Telegram itself): a good guess for a new channel's job site. */
+export function guessJobHost(linkLists: string[][]): string | null {
+  const counts = new Map<string, number>();
+  for (const links of linkLists) {
+    const hosts = new Set<string>();
+    for (const l of links) {
+      try {
+        const host = new URL(l).hostname.replace(/^www\./, '').toLowerCase();
+        if (!/(^|\.)(t\.me|telegram\.(me|org)|youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com|x\.com|twitter\.com|linkedin\.com|forms\.gle|docs\.google\.com|bit\.ly)$/.test(host)) hosts.add(host);
+      } catch {
+        /* not a URL */
+      }
+    }
+    for (const h of hosts) counts.set(h, (counts.get(h) ?? 0) + 1);
+  }
+  const [best] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  // At least a few posts, and at least a third of the posts that have links.
+  return best && best[1] >= 3 && best[1] * 3 >= linkLists.filter((l) => l.length).length ? best[0] : null;
 }
 
 /** First non-empty line without leading emoji/markers and without Amharic tags like {በ0 አመት} or "- በ0 አመት". */
@@ -60,9 +84,8 @@ function companyAfterDivider(text: string): string | null {
 const CLOSED = /closed\s*\/\s*hired|position (?:is )?(?:closed|filled)/i;
 
 /** Read one post with rules only. Anything the rules cannot read with confidence goes to AI. */
-export function extractByPattern(handle: string, post: PreviewPost): PatternResult {
+export function extractByPattern(profile: ChannelProfile, post: Pick<PreviewPost, 'text' | 'links' | 'postedAt'>): PatternResult {
   const text = post.text;
-  const profile = profileFor(handle);
 
   if (CLOSED.test(text.split('\n').slice(0, 3).join(' '))) {
     const title = labelValue(text, 'title');
@@ -93,7 +116,7 @@ export function extractByPattern(handle: string, post: PreviewPost): PatternResu
     ...salary,
     deadline: deadline?.date ?? null,
     deadlineText: deadlineRaw,
-    applyUrl: jobLink(post.links, profile),
+    applyUrl: jobPageLink(profile, post.links),
     description,
     language: amharicShare(text) > 0.05 ? 'mixed' : 'en',
     truncated: /\[view details below\]|\.\.\.\s*$/i.test(text),
@@ -108,7 +131,7 @@ export function extractByPattern(handle: string, post: PreviewPost): PatternResu
     };
   }
 
-  const title = labelValue(text, 'title') ?? (profile.firstLineTitle && !vacancyHeader && hasAnyLabel(text) ? head : null);
+  const title = labelValue(text, 'title') ?? (profile.titleFirstLine && !vacancyHeader && hasAnyLabel(text) ? head : null);
   if (!title) return { kind: 'needs_ai', reason: vacancyHeader ? 'positions' : 'no_title' };
   return { kind: 'jobs', jobs: [{ ...base, positionIndex: 0, title, location: labelValue(text, 'location') }] };
 }

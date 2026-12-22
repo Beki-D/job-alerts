@@ -1,24 +1,20 @@
-/** vitest globalSetup: recreate the test schema and apply migrations once per run. */
+/** Vitest uses a disposable SQLite database with the checked-in migrations. */
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
-import { Client } from 'pg';
-import './env';
-import { TEST_SCHEMA, toTestSchemaUrl } from './test-schema';
+import { mkdirSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { API_ROOT } from './env';
+import { TEST_DATABASE_URL, TEST_DB_PATH } from './test-schema';
 
 export async function setup(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error('DATABASE_URL is not set; copy .env.example to .env and run `pnpm db:up`.');
-  const client = new Client({ connectionString: url });
-  await client.connect();
-  try {
-    await client.query(`DROP SCHEMA IF EXISTS "${TEST_SCHEMA}" CASCADE`);
-    await client.query(`CREATE SCHEMA "${TEST_SCHEMA}"`);
-  } finally {
-    await client.end();
-  }
+  for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(`${TEST_DB_PATH}${suffix}`, { force: true });
+  mkdirSync(dirname(TEST_DB_PATH), { recursive: true });
+  // The Windows Prisma migration engine can fail to initialize a missing SQLite file.
+  new DatabaseSync(TEST_DB_PATH).close();
   execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-    cwd: join(__dirname, '..', '..'),
-    env: { ...process.env, DATABASE_URL: toTestSchemaUrl(url) },
+    cwd: API_ROOT,
+    env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: 'pipe',
+    shell: process.platform === 'win32',
   });
 }

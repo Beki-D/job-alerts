@@ -1,11 +1,9 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
 /**
- * Honour `?schema=` for Prisma queries and raw SQL alike: pg ignores the parameter, and the
- * adapter's schema option only qualifies Prisma's own queries, so search_path is set too.
+ * The database driver. This is the only database-specific code outside the schema: to move to
+ * Postgres, return `new PrismaPg({ connectionString })` from @prisma/adapter-pg here instead.
  */
-export function buildAdapter(connectionString: string): PrismaPg {
-  const schema = new URL(connectionString).searchParams.get('schema') ?? undefined;
-  const pool = schema ? { connectionString, options: `-c search_path="${schema}"` } : { connectionString };
-  return new PrismaPg(pool, schema ? { schema } : undefined);
+export function buildAdapter(databaseUrl: string): PrismaBetterSqlite3 {
+  return new PrismaBetterSqlite3({ url: databaseUrl.replace(/^file:/, '') });
 }

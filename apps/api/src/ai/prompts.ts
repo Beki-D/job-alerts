@@ -1,7 +1,7 @@
 import type { ExtractInput, ScoreInput } from './ai.port';
 
-/** Prompts carry no person-specific text except the criteria the person wrote. */
-export const EXTRACT_SYSTEM = `You read job posts from Ethiopian Telegram job channels and return structured JSON.
+/** Prompts carry the criteria the person wrote and, for scoring, their condensed profile and CV. */
+export const EXTRACT_SYSTEM = `You read job posts from Ethiopian Telegram job channels and job websites and return structured JSON.
 Rules:
 - A post may hold several positions: return one job per position.
 - If the post is not a job (an ad, lottery, news, promotion), return {"notAJob": true, "jobs": []}.
@@ -35,6 +35,7 @@ export function scorePrompt(input: ScoreInput): string {
     'What the person is looking for:',
     input.criteria.trim() || '(no description given)',
     '',
+    ...(input.applicant?.trim() ? ['The person\'s profile and CV:', input.applicant.trim(), ''] : []),
     'Job:',
     `Title: ${j.title}`,
     `Company: ${j.company ?? 'not stated'}`,

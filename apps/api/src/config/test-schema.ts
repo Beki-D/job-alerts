@@ -1,7 +1,6 @@
-export const TEST_SCHEMA = 'job_alerts_test';
+import { join } from 'node:path';
+import { API_ROOT } from './env';
 
-export function toTestSchemaUrl(url: string): string {
-  const u = new URL(url);
-  u.searchParams.set('schema', TEST_SCHEMA);
-  return u.toString();
-}
+/** Tests use their own SQLite file next to the app's, recreated once per run. */
+export const TEST_DB_PATH = join(API_ROOT, 'data', 'test.db').replace(/\\/g, '/');
+export const TEST_DATABASE_URL = `file:${TEST_DB_PATH}`;

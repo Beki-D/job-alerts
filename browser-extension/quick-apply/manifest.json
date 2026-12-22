@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Job Alerts Quick Apply",
+  "description": "Guide and record application preparation in a selected browser tab.",
+  "version": "1.5.0",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "content_scripts": [{ "matches": ["http://127.0.0.1/*", "http://localhost/*"], "js": ["dashboard-bridge.js"], "run_at": "document_start" }],
+  "action": { "default_title": "Job Alerts Quick Apply", "default_popup": "popup.html" }
+}

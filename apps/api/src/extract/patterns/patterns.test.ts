@@ -1,6 +1,31 @@
 import { describe, expect, it } from 'vitest';
+import { STARTER_SOURCES } from '../../seed/seed-data';
 import type { PreviewPost } from '../../sources/telegram/parse-preview';
-import { extractByPattern } from './index';
+import { bareHost, extractByPattern as extractWith, guessJobHost, jobPageLink, PLAIN_PROFILE } from './index';
+
+/** The starter channels' own reading settings, as seeded. */
+const profileOf = (handle: string) => STARTER_SOURCES.find((s) => s.handle.toLowerCase() === handle.toLowerCase()) ?? PLAIN_PROFILE;
+const extractByPattern = (handle: string, p: PreviewPost) => extractWith(profileOf(handle), p);
+
+describe('source profiles', () => {
+  it('finds a job page only on the configured domain, never a listing', () => {
+    const profile = { ...PLAIN_PROFILE, jobHost: 'geezjobs.com' };
+    expect(jobPageLink(profile, ['https://geezjobs.com/search-jobs', 'https://www.geezjobs.com/job-detail/x-1'])).toBe('https://www.geezjobs.com/job-detail/x-1');
+    expect(jobPageLink(profile, ['https://other.com/job/1'])).toBeNull();
+    expect(jobPageLink(PLAIN_PROFILE, ['https://geezjobs.com/job-detail/x-1'])).toBeNull();
+  });
+
+  it('accepts a pasted address as the domain', () => {
+    expect(bareHost('https://www.Afriworket.com/jobs')).toBe('afriworket.com');
+    expect(bareHost('effoysira.com')).toBe('effoysira.com');
+  });
+
+  it('guesses the job site from the links most posts carry', () => {
+    const lists = [['https://effoysira.com/a/'], ['https://effoysira.com/b/', 'https://t.me/effoyjobs'], ['https://effoysira.com/c/'], ['https://youtube.com/x'], []];
+    expect(guessJobHost(lists)).toBe('effoysira.com');
+    expect(guessJobHost([['https://a.com/1'], ['https://b.com/2']])).toBeNull();
+  });
+});
 
 const POSTED = new Date('2026-11-20T08:00:00Z');
 const post = (text: string, links: string[] = []): PreviewPost => ({ postId: 1, postedAt: POSTED, edited: false, text, links, html: '' });
